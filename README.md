@@ -2,208 +2,156 @@
 
 <h1>QProtect</h1>
 
-<h3>Keep your application behind a proxy. Test stronger HTTPS protection at the edge.</h3>
+<h3>A reverse proxy for a PQC-safe application edge.</h3>
 
-<p>QProtect is an experimental reverse proxy for trying post-quantum encryption with real application traffic.</p>
+<p><strong>Bring hybrid post-quantum encryption and quantum-resistant server identities<br>in front of existing applications.</strong></p>
 
-<p><a href="HOW_IT_WORKS.md"><strong>See how it works →</strong></a> &nbsp;·&nbsp; <a href="DEPLOYMENT.md">Deployment guide</a> &nbsp;·&nbsp; <a href="#runtime-tested-capabilities">What has been tested</a></p>
+<p><a href="HOW_IT_WORKS.md"><strong>Explore how QProtect works →</strong></a> &nbsp;·&nbsp; <a href="DEPLOYMENT.md">Choose a deployment path</a> &nbsp;·&nbsp; <a href="#runtime-evidence">See runtime evidence</a></p>
 
 </div>
 
-> **Project status:** Experimental. Specific builds have passed handshake and proxy smoke checks. QProtect is not production-ready or certified, and these checks do not prove that every client or platform will work.
+<table>
+<tr>
+<td align="center"><strong>🔐 Protect the connection</strong><br>Test hybrid TLS 1.3 key exchange</td>
+<td align="center"><strong>🪪 Choose server identity</strong><br>Serve classical or ML-DSA certificates by hostname</td>
+<td align="center"><strong>🔎 See what happened</strong><br>Inspect negotiated values from OpenSSL and proxy logs</td>
+</tr>
+</table>
 
-## The request path
-
-A client opens an encrypted HTTPS connection to QProtect. QProtect chooses the right server certificate, finishes the encryption handshake, then forwards the request to the application.
+## One request, end to end
 
 ```mermaid
 flowchart LR
-    C([Browser or service]) -->|Opens secure HTTPS connection| Q{{QProtect<br/>Checks the connection<br/>and chooses a certificate}}
-    Q -->|Forwards the web request| A[Your application]
-    A -->|Sends the response| Q
-    Q -->|Returns it over HTTPS| C
-    D[Operator dashboard] -.->|Changes allowed encryption<br/>and checks connections| Q
+    C([Browser or service]) -->|Secure HTTPS| R[OpenShift Route<br/>passes TLS through]
+    R --> Q{{QProtect<br/>negotiates encryption<br/>selects server identity}}
+    Q -->|Forwards normal web request| A[Your application]
+    A -->|Response| Q
+    Q -->|Encrypted response| C
+    D[Operator dashboard] -.->|Set policy · run probe · inspect logs| Q
     classDef client fill:#eaf0ff,stroke:#315efb,color:#10213a,stroke-width:2px
     classDef proxy fill:#0d2038,stroke:#69e4ff,color:#fff,stroke-width:3px
     classDef app fill:#eaf8ef,stroke:#08783f,color:#10213a,stroke-width:2px
-    classDef tool fill:#f4f2ff,stroke:#8277e8,color:#29245f,stroke-width:2px
-    class C client
+    classDef control fill:#f4f2ff,stroke:#8277e8,color:#29245f,stroke-width:2px
+    class C,R client
     class Q proxy
     class A app
-    class D tool
+    class D control
 ```
 
-| **What QProtect checks** | **What QProtect forwards** | **What operators can inspect** |
-|:---|:---|:---|
-| How the secure connection was encrypted, and which certificate it used | The ordinary web request and response | The negotiated protocol, encryption, requested hostname, and upstream result |
+**In plain English:** the client connects securely to QProtect. QProtect checks the requested website name, selects the matching certificate, and forwards the web request to the existing app. The app does not need to understand the TLS handshake.
 
 <details>
-<summary><strong>Plain-English guide to the terms</strong></summary>
+<summary><strong>What do TLS, SNI, and PQC mean?</strong></summary>
 
 - **TLS** is the encryption used by HTTPS.
-- **Post-quantum cryptography (PQC)** means cryptographic algorithms designed to withstand attacks from future quantum computers.
-- **Hybrid key exchange** combines a widely used classical method with ML-KEM-768, a newer post-quantum method, to agree on encryption keys.
-- **Server Name Indication (SNI)** is the website name a client sends at the start of a TLS connection. QProtect uses that name to choose the matching server certificate.
-- **ML-DSA** is a post-quantum digital-signature algorithm. In QProtect, ML-DSA certificates are used to identify the server; they perform a different job from key exchange.
+- **Post-quantum cryptography (PQC)** refers to algorithms designed to resist attacks from future quantum computers.
+- **Server Name Indication (SNI)** is the website name sent when a secure connection begins. QProtect uses it to choose the right server certificate.
+- **Hybrid key exchange** combines the established X25519 method with the post-quantum ML-KEM-768 method to agree on connection keys.
+- **ML-DSA** is a post-quantum digital-signature algorithm used here for server identity certificates. It has a different job from key exchange.
 
 </details>
 
-**Under the hood:** QProtect is built with OpenResty and a custom OpenSSL 3.5.9 runtime. The walkthrough explains the build, handshake, certificate selection, and evidence flow.
+## Choose what to evaluate
 
----
+| Profile | What it allows | What it helps you explore |
+|:--|:--|:--|
+| **Baseline** | Classical TLS 1.3 groups and an ECDSA P-384 certificate | A classical comparison point |
+| **Hybrid** | `X25519MLKEM768` for the configured listener and verified upstream path | A migration path that combines classical and post-quantum key exchange |
+| **Full-PQC** | Hybrid and classical groups, plus classical, ML-DSA-44, and ML-DSA-65 certificate profiles selected by hostname | Mixed client support and post-quantum identities |
 
-## Who should evaluate QProtect
+A certificate identifies the server. Key exchange establishes the secret used to encrypt the connection. QProtect lets you evaluate these as separate parts of a migration.
 
-- platform/security teams assessing PQC TLS migration;
-- OpenResty/OpenSSL engineers investigating custom builds;
-- OpenShift teams validating arbitrary UID, SCC, Routes, and runtime linkage;
-- organizations planning certificate issuance and secure key storage;
-- researchers comparing hybrid encryption and ML-DSA certificate profiles.
+## How teams use QProtect
 
-## What QProtect achieves today
-
-In the pinned test runtime, QProtect can:
-
-- build OpenResty against a custom OpenSSL 3.5.9 runtime;
-- expose a TLS 1.3 listener;
-- negotiate `X25519MLKEM768`;
-- choose classical, ML-DSA-44, and ML-DSA-65 server certificates based on the requested hostname (SNI);
-- proxy a successful request to an upstream;
-- run as an arbitrary UID under OpenShift `restricted-v2`;
-- provide health and container-health behavior;
-- exercise a software-provider ML-DSA signing utility.
-
-These outcomes are useful for:
-
-- PQC migration/interop laboratories;
-- platform and OpenSSL/OpenResty integration research;
-- architecture and threat-model reviews;
-- prototype OpenShift deployments;
-- measuring where standard tooling, PKI, clients, and upstreams do and do not
-  support the desired algorithms.
-
-## Why teams should look at QProtect
-
-QProtect offers one place to experiment with several normally separate
-questions:
-
-1. **Which cryptography software is actually handling the connection?**
-2. **Can the proxy use both established and post-quantum methods to agree on encryption keys?**
-3. **Can classical and post-quantum server identities coexist on one proxy?**
-4. **What happens across OpenShift and upstream TLS boundaries?**
-5. **Which pieces remain outside QProtect, such as issuing certificates, secure key storage, and signing?**
-
-It is intended to make those answers reproducible instead of relying on a
-configuration that merely names a PQC algorithm.
-
-Cryptographic transitions are infrastructure programs, not configuration
-toggles. QProtect separates the major boundaries:
-
-- **Connection encryption:** TLS 1.3 with a choice of hybrid or classical key exchange;
-- **Identity:** classical, ML-DSA-44, and ML-DSA-65 certificate profiles;
-- **Routing:** choose classical or post-quantum server certificates based on the requested hostname;
-- **Application signing:** optional signed-token integration;
-- **Key storage:** optional hardware, cloud, or software-provider adapters.
-
-This lets teams evaluate and adopt each boundary independently instead of
-conflating provider activation, handshake support, certificates, signing, and
-key-management certification.
-
-## Runtime-tested capabilities
-
-Evidence below is specific to the pinned test runtime and platform.
-
-| Capability | Status |
-| --- | --- |
-| OpenSSL/OpenResty custom linkage | Runtime smoke-tested |
-| TLS 1.3 listener and TLS 1.2 rejection | Runtime smoke-tested |
-| Inbound/outbound `X25519MLKEM768` | Runtime smoke-tested |
-| ML-DSA-44/65 certificate generation | Runtime smoke-tested |
-| Hostname-based selection of classical, ML-DSA-44, and ML-DSA-65 certificates | Runtime smoke-tested |
-| ML-DSA-44/65 software signing utility | Sign/verify smoke-tested |
-| OpenShift restricted-v2 arbitrary UID | CRC/OpenShift Local runtime-tested |
-| Passthrough Route and hybrid proxy path | CRC/OpenShift Local runtime-tested |
-
-Runtime evidence does not establish production support across every UBI,
-OpenShift, client, upstream, certificate, or key-storage implementation.
-
-## Architecture
-
-```text
-Post-quantum or classical client
-        |
-        | Encrypted HTTPS + requested website name
-        v
-QProtect proxy + custom OpenSSL runtime
-        |
-        | Proxied application request
-        v
-       upstream service
-
-Optional: identity and signing boundary
-        |
-        +-- software test provider
-        +-- Hardware or cloud key-storage adapter
-        +-- Certificate issuer
+```mermaid
+flowchart LR
+    B[Build pinned runtime] --> P[Choose connection profile]
+    P --> T[Probe with PQC-capable OpenSSL]
+    T --> O[Inspect QProtect access logs]
+    O --> B
 ```
 
-The reverse-proxy core, application signing, and key-custody layers are
-separate. Hardware or cloud key storage is not a prerequisite for proxy routing or hybrid key exchange.
+1. **Build:** compile OpenResty against the custom OpenSSL 3.5.9 runtime. Source archives must match the supplied SHA-256 values.
+2. **Configure:** select a baseline, hybrid, or full-PQC profile and provide certificate Secrets.
+3. **Connect:** use a client that supports the selected TLS group and certificate signature.
+4. **Verify:** inspect the negotiated protocol, cipher, key exchange, certificate identity, and proxy result.
 
-### Control and observation dashboard
+## Runtime evidence
 
-The separate [QProtect control and observation dashboard](qprotect-dashboard/README.md)
-can apply allowlisted TLS key-exchange policies to the full-PQC OpenShift
-deployment and observe negotiated protocol, encryption method, and key
-exchange from QProtect pod access logs. Browser APIs are not used as evidence
-for the negotiated key exchange.
+| Capability | Evidence in the pinned test runtime |
+|:--|:--|
+| OpenResty linked to the custom OpenSSL build | Runtime smoke-tested |
+| TLS 1.3 listener; TLS 1.2 rejected | Runtime smoke-tested |
+| Hybrid `X25519MLKEM768` key exchange, inbound and outbound | Runtime smoke-tested |
+| Classical, ML-DSA-44, and ML-DSA-65 certificate generation and hostname routing | Runtime smoke-tested |
+| ML-DSA-44/65 software signing utility | Sign/verify smoke-tested |
+| OpenShift restricted-v2 arbitrary UID | CRC/OpenShift Local runtime-tested |
+| Passthrough Route and hybrid proxy request | CRC/OpenShift Local runtime-tested |
 
-See [How QProtect works](HOW_IT_WORKS.md) for the end-to-end build, secure
-connection, hostname-based certificate choice, proxy, and observation flows.
-The same walkthrough is available in the dashboard's **How it works** page.
+## Add the control and observation dashboard
 
-## Supported profiles
+The separate dashboard can change an allowlisted key-exchange policy, run an OpenSSL probe, and inspect the values recorded by QProtect.
 
-### `baseline`
+```mermaid
+flowchart LR
+    U[Operator] -->|Choose policy| D[Dashboard]
+    D -->|ConfigMap update + rollout| Q[QProtect]
+    D -->|OpenSSL probe| Q
+    Q -->|TLS and request access logs| D
+    D -->|Show observed result| U
+```
 
-Classical TLS 1.3 and ECDSA P-384 identity baseline.
+The dashboard reads pod logs through the Kubernetes API. Browser APIs are not used as proof of the negotiated key-exchange group. See the [dashboard guide](qprotect-dashboard/README.md) and [dashboard code](qprotect-dashboard/static/how-it-works.html).
 
-### `hybrid`
+## Try it
 
-TLS 1.3 listener/upstream profile with `X25519MLKEM768`; intended as the
-transport migration profile.
+For the complete build and deployment choices, see the [deployment guide](DEPLOYMENT.md). The smoke scripts build the image, create temporary certificates and an upstream, check the handshake, and clean up.
 
-### `full-pqc`
+<details>
+<summary><strong>Run the Docker hybrid smoke test</strong></summary>
 
-Separate hostname-based profiles for classical, ML-DSA-44, and ML-DSA-65
-certificates, subject to exact runtime and client support.
+Requirements: Docker, `OPENSSL_SHA256`, and `OPENRESTY_SHA256` for the approved source archives.
 
-The exact profile names and algorithms must be confirmed against a deployed
-image; configuration presence is not interoperability evidence.
+```sh
+export OPENSSL_SHA256='<approved-openssl-sha256>'
+export OPENRESTY_SHA256='<approved-openresty-sha256>'
+./tests/hybrid-smoke.sh
+```
 
-## Deploy
+For classical and ML-DSA certificate profiles:
 
-The repository has two deployment paths:
+```sh
+./tests/full-pqc-smoke.sh
+```
 
-1. **Docker smoke environment:** reproducible local build and handshake test;
-2. **OpenShift reference:** restricted-SCC deployment manifest and passthrough
-   Route, with certificates supplied as Secrets.
+</details>
 
-Neither is a production-ready or certified deployment.
+<details>
+<summary><strong>Deploy the OpenShift reference</strong></summary>
 
-### Browser LoginApp demonstration
+The reference manifests use placeholder image digests and hostnames. Replace them, provide the classical, ML-DSA-44, and ML-DSA-65 certificate Secrets, then review before applying:
 
-The [LoginApp](/Users/sanket/Documents/QProtect/login-app/README.md) is a
-Spring Boot backend and browser UI intended to demonstrate request forwarding
-and cookie handling through QProtect:
+```sh
+kubectl apply --dry-run=client -f openshift-full-pqc.yaml
+kubectl apply -f openshift-full-pqc.yaml
+kubectl apply -f qprotect-dashboard.yaml
+```
+
+Create the `qprotect-dashboard-auth` Secret before deploying the dashboard. The dashboard probe also needs a reachable QProtect image. See the [dashboard deployment instructions](qprotect-dashboard/README.md).
+
+</details>
+
+<details>
+<summary><strong>Run the LoginApp demo</strong></summary>
+
+The Spring Boot LoginApp demonstrates request forwarding and cookie handling through QProtect:
 
 ```sh
 docker build -t qprotect-login-app ./login-app
 docker run --rm -p 127.0.0.1:8080:8080 qprotect-login-app
 ```
 
-Open `http://localhost:8080/` and sign in with `demo/demo`. For the
-QProtect/PQC transport harness:
+Open `http://localhost:8080/` and sign in with `demo/demo`. For transport evidence, use the PQC-capable client harness:
 
 ```sh
 export OPENSSL_SHA256='<approved-openssl-sha256>'
@@ -211,128 +159,21 @@ export OPENRESTY_SHA256='<approved-openresty-sha256>'
 ./tests/login-app-smoke.sh
 ```
 
-Browser transport auto-negotiation depends on browser/PQC support. Ordinary
-browser APIs do not reliably expose the negotiated TLS KEX group; the harness
-uses a PQC-capable OpenSSL client for transport evidence.
+</details>
 
-### Docker smoke deployment
+## Scope and assurance
 
-For enterprise/source and prebuilt-container deployment choices, see
-[DEPLOYMENT.md](DEPLOYMENT.md). It documents both local fork/source builds and
-the expectations for GitHub Packages publishing. No official prebuilt image
-should be assumed available until the publishing workflow has run successfully
-and the package/digest has been verified.
+QProtect is an experimental evaluation runtime. The evidence above applies to specific builds and platforms; it does not establish universal compatibility, production readiness, or FIPS certification. The OpenSSL FIPS provider is enabled in the build, but provider activation alone is not a certification claim.
 
-Docker smoke tests require approved source checksums and a running Docker
-daemon:
+Certificate issuance, hardware or cloud key storage, high availability, rotation, and release assurance remain separate deployment concerns. The optional `pqc-signing` utility is separate from the proxy's TLS handshake.
 
-```sh
-export OPENSSL_SHA256='<approved-openssl-sha256>'
-export OPENRESTY_SHA256='<approved-openresty-sha256>'
+## Project links
 
-# Build and test hybrid X25519MLKEM768 inbound/outbound proxying.
-./tests/hybrid-smoke.sh
+| Start here | Engineering and operations |
+|:--|:--|
+| [How QProtect works](HOW_IT_WORKS.md) | [Deployment guide](DEPLOYMENT.md) |
+| [Control and observation dashboard](qprotect-dashboard/README.md) | [Threat model](THREAT_MODEL.md) |
+| [LoginApp demo](login-app/README.md) | [Production readiness](PRODUCTION_READINESS.md) |
+| [Full-PQC scope](FULL_PQC_PRODUCTION_SCOPE.md) | [Security reporting](SECURITY.md) |
 
-# Build and test classical/ML-DSA-44/ML-DSA-65 SNI profiles.
-./tests/full-pqc-smoke.sh
-```
-
-The scripts generate temporary test certificates, build `qprotect:hybrid` or
-`qprotect:full-pqc`, start an upstream and proxy network, run handshake checks,
-and clean up. They are evidence tools, not a general Helm/operator installer.
-
-For a manual hybrid image build:
-
-```sh
-docker build \
-  --build-arg OPENSSL_SHA256="$OPENSSL_SHA256" \
-  --build-arg OPENRESTY_SHA256="$OPENRESTY_SHA256" \
-  --build-arg QPROTECT_BUILD_PROFILE=hybrid \
-  -t qprotect:hybrid .
-```
-
-Mount certificates and upstream CA material at the paths referenced by
-`nginx.conf.hybrid`, then run the image. Exact runtime and upstream trust
-configuration must be validated.
-
-### OpenShift reference deployment
-
-Prerequisites:
-
-- OpenShift/Kubernetes CLI access;
-- an image in a reachable registry;
-- `qprotect-classical`, `qprotect-mldsa44`, and `qprotect-mldsa65` Secrets,
-  each containing `tls.crt` and `tls.key`;
-- `qprotect-upstream-ca` only if the deployed full-PQC profile enables upstream
-  certificate verification;
-- Routes matching the configured SNI hostnames;
-- permission for the `restricted-v2` SCC and required volumes.
-
-The manifests currently require a digest-pinned image and reviewed hostnames:
-
-```sh
-# Review and replace example image, hosts, and Secret names.
-kubectl apply --dry-run=client -f openshift-full-pqc.yaml
-
-# Apply only after registry, certificate, Route, and trust-store review.
-kubectl apply -f openshift-full-pqc.yaml
-oc get pods,routes,svc -n <namespace>
-```
-
-The full-PQC manifest is a reference multi-Service/Route deployment. It does
-not generate certificates or Secrets, and it does not create production
-certificate issuance, secure key storage, DNS, ingress, or external registry authorization.
-
-Example Secret creation (replace PEM files and do not commit private keys):
-
-```sh
-kubectl create secret tls qprotect-classical \
-  --cert=./classical/tls.crt --key=./classical/tls.key
-kubectl create secret tls qprotect-mldsa44 \
-  --cert=./mldsa44/tls.crt --key=./mldsa44/tls.key
-kubectl create secret tls qprotect-mldsa65 \
-  --cert=./mldsa65/tls.crt --key=./mldsa65/tls.key
-```
-
-## OpenShift validation status
-
-CRC/OpenShift Local reference runtime checks used `restricted-v2` and SCC-
-assigned UID `1000650000`. Production OpenShift, Route, SCC, certificate
-issuance, HA, key storage, network, and upstream behavior remain platform-specific release gates.
-
-See [PRODUCTION_READINESS.md](./PRODUCTION_READINESS.md) for release gates,
-[THREAT_MODEL.md](./THREAT_MODEL.md) for security boundaries, and
-[FULL_PQC_PRODUCTION_SCOPE.md](./FULL_PQC_PRODUCTION_SCOPE.md) for the full
-PQC product scope.
-
-## Assurance and security
-
-QProtect does not claim:
-
-- “PQC-safe” or “quantum-proof” status;
-- CMVP/NIST/FIPS certification;
-- universal PQC interoperability;
-- ML-DSA dual-certificate routing from configuration alone;
-- hardware-backed key protection from software Secrets.
-
-Provider activation or runtime algorithm listings are evidence points, not
-certification.
-
-Report vulnerabilities according to [SECURITY.md](./SECURITY.md).
-
-## Roadmap
-
-- production hardware, cloud, and vendor key-storage adapters;
-- JOSE/JWT interoperability review;
-- HA, failover, certificate rotation, and rollback tests;
-- multi-architecture and client/upstream compatibility matrices;
-- formal threat-model and cryptographic review;
-- signed provenance, SBOM, and release attestation;
-- formal assurance tracks for exact supported platforms and builds.
-
-## Project
-
-QProtect is Apache-2.0 licensed. See [CONTRIBUTING.md](./CONTRIBUTING.md),
-[GOVERNANCE.md](./GOVERNANCE.md), [SUPPORT.md](./SUPPORT.md),
-[CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md), [NOTICE](./NOTICE), and
-[LICENSE](./LICENSE).
+QProtect is licensed under Apache-2.0. See [CONTRIBUTING](CONTRIBUTING.md), [GOVERNANCE](GOVERNANCE.md), [SUPPORT](SUPPORT.md), [CODE_OF_CONDUCT](CODE_OF_CONDUCT.md), [NOTICE](NOTICE), and [LICENSE](LICENSE).
