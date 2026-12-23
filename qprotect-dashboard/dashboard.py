@@ -7,6 +7,10 @@ import secrets
 import subprocess
 import urllib.request
 import urllib.error
+import base64
+import hmac
+from datetime import datetime
+from urllib.parse import urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SERVICEACCOUNT = "/var/run/secrets/kubernetes.io/serviceaccount"
@@ -25,12 +29,48 @@ PROBE_PROFILES = {
     "mldsa44": ("mldsa44.example.internal", "ML-DSA-44"),
     "mldsa65": ("mldsa65.example.internal", "ML-DSA-65"),
 }
+DASHBOARD_USERNAME = os.environ.get("DASHBOARD_USERNAME", "")
+DASHBOARD_PASSWORD = os.environ.get("DASHBOARD_PASSWORD", "")
 
 GROUP_POLICIES = {
     "pqc-hybrid": "X25519MLKEM768:prime256v1:secp384r1",
     "pqc-only": "X25519MLKEM768",
     "classical": "prime256v1:secp384r1",
 }
+
+def parse_access_line(line, pod):
+    def value(pattern, default="unknown"):
+        match = re.search(pattern, line)
+        return match.group(1) if match else default
+
+    timestamp = value(r"\[(.*?)\]")
+    request = re.search(r'"([A-Z]+) ([^" ]+)(?: HTTP/[^" ]+)?"\s+(\d{3})', line)
+    return {
+        "pod": pod, "timestamp": timestamp,
+        "request": f"{request.group(1)} {request.group(2)}" if request else "HTTP request",
+        "status": request.group(3) if request else "unknown",
+        "protocol": value(r'\btls="([^"]*)"'),
+        "cipher": value(r'\bcipher="([^"]*)"'),
+        "curve": value(r'\bcurve="([^"]*)"'),
+        "sni": value(r'\bsni="([^"]*)"'),
+        "route": value(r'\broute="([^"]*)"'),
+        "upstream": value(r'\bupstream="([^"]*)"'),
+        "upstream_status": value(r'\bupstream_status="([^"]*)"'),
+        "request_time": value(r'\brequest_time=([^\s]+)'),
+        "upstream_time": value(r'\bupstream_time=([^\s]+)'),
+    }
+
+def observation_time(observation):
+    try:
+        return datetime.strptime(observation["timestamp"], "%d/%b/%Y:%H:%M:%S %z").timestamp()
+    except (ValueError, KeyError):
+        return 0
+
+def raw_log_time(line):
+    match = re.search(r"\[(\d{2}/[A-Za-z]{3}/\d{4}:\d{2}:\d{2}:\d{2} [+-]\d{4})\]", line)
+    if not match:
+        return 0
+    return observation_time({"timestamp": match.group(1)})
 
 def kubernetes_context():
     if not API:
@@ -63,49 +103,22 @@ def status():
     if LOCAL_MODE:
         observations = []
         raw_lines = []
+        errors = []
         try:
             with open(LOCAL_LOG, encoding="utf-8", errors="replace") as handle:
-                all_lines = handle.read().splitlines()
-                raw_lines = all_lines[-30:]
-                for line in all_lines[-200:]:
-                    curve = re.search(r"\bcurve=\"([^\"]*)\"", line)
-                    protocol = re.search(r"\btls=\"([^\"]*)\"", line)
-                    cipher = re.search(r"\bcipher=\"([^\"]*)\"", line)
-                    sni = re.search(r"\bsni=\"([^\"]*)\"", line)
-                    route = re.search(r"\broute=\"([^\"]*)\"", line)
-                    upstream = re.search(r"\bupstream=\"([^\"]*)\"", line)
-                    upstream_status = re.search(r"\bupstream_status=\"([^\"]*)\"", line)
-                    request_time = re.search(r"\brequest_time=([^\s]+)", line)
-                    upstream_time = re.search(r"\bupstream_time=([^\s]+)", line)
-                    timestamp = re.search(r"\[(.*?)\]", line)
-                    request = re.search(r'"([A-Z]+) ([^"]+) ', line)
-                    if curve or protocol or cipher:
-                        observations.append({
-                            "pod": "local-docker",
-                            "timestamp": timestamp.group(1) if timestamp else "unknown",
-                            "protocol": protocol.group(1) if protocol else "unknown",
-                            "cipher": cipher.group(1) if cipher else "unknown",
-                            "curve": curve.group(1) if curve else "unknown",
-                            "sni": sni.group(1) if sni else "unknown",
-                            "route": route.group(1) if route else "unknown",
-                            "upstream": upstream.group(1) if upstream else "unknown",
-                            "upstream_status": upstream_status.group(1) if upstream_status else "unknown",
-                            "request_time": request_time.group(1) if request_time else "unknown",
-                            "upstream_time": upstream_time.group(1) if upstream_time else "unknown",
-                            "request": (request.group(1) + " " + request.group(2)) if request else "HTTP request",
-                        })
-        except OSError:
-            observations = [{
-                "pod": "local-docker",
-                "timestamp": "unknown",
-                "protocol": "TLS1.3",
-                "curve": "use a PQC-capable probe; log not yet available",
-            }]
+                lines = handle.read().splitlines()[-200:]
+            raw_lines = [f"[local-docker] {line}" for line in lines[-30:]]
+            raw_lines.sort(key=raw_log_time)
+            observations = [parse_access_line(line, "local-docker") for line in lines
+                            if re.search(r'\b(?:curve|tls|cipher)="', line)]
+        except OSError as error:
+            errors.append(f"local-docker: {error}")
         return {
             "policy": LOCAL_POLICY,
             "curve": GROUP_POLICIES[LOCAL_POLICY],
-            "observations": observations[-50:],
+            "observations": sorted(observations, key=observation_time)[-50:],
             "logLines": raw_lines,
+            "errors": errors,
         }
     config = get_config()
     nginx = config.get("data", {}).get("nginx.conf", "")
@@ -114,14 +127,18 @@ def status():
     policy = deployment.get("spec", {}).get("template", {}).get("metadata", {}).get("annotations", {}).get(
         "qprotect.example/curve-policy", "unknown"
     )
-    return {"policy": policy, "curve": match.group(1).strip() if match else "unknown", "observations": observations()}
+    records, raw_lines, errors = observations()
+    return {"policy": policy, "curve": match.group(1).strip() if match else "unknown",
+            "observations": records, "logLines": raw_lines, "errors": errors}
 
 def observations():
     pods = k8s_request(
         f"/api/v1/namespaces/{NAMESPACE}/pods?"
         f"labelSelector=app%3D{DEPLOYMENT}"
     )
-    observations = []
+    records = []
+    raw_lines = []
+    errors = []
     for pod in pods.get("items", []):
         name = pod["metadata"]["name"]
         try:
@@ -132,20 +149,14 @@ def observations():
             )
             with urllib.request.urlopen(request, context=context, timeout=10) as response:
                 lines = response.read().decode(errors="replace").splitlines()
-            for line in lines:
-                curve = re.search(r"\bcurve=\"([^\"]*)\"", line)
-                protocol = re.search(r"\btls=\"([^\"]*)\"", line)
-                timestamp = re.search(r"\[(.*?)\]", line)
-                if curve or protocol:
-                    observations.append({
-                        "pod": name,
-                        "timestamp": timestamp.group(1) if timestamp else "unknown",
-                        "protocol": protocol.group(1) if protocol else "unknown",
-                        "curve": curve.group(1) if curve else "unknown",
-                    })
-        except Exception:
-            continue
-    return observations[-50:]
+            raw_lines.extend(f"[{name}] {line}" for line in lines[-30:])
+            records.extend(parse_access_line(line, name) for line in lines
+                           if re.search(r'\b(?:curve|tls|cipher)="', line))
+        except Exception as error:
+            errors.append(f"{name}: {error}")
+    records.sort(key=observation_time)
+    raw_lines.sort(key=raw_log_time)
+    return records[-50:], raw_lines[-30:], errors
 
 def apply_policy(policy):
     if policy not in GROUP_POLICIES:
@@ -230,12 +241,14 @@ def run_probe(profile):
     if profile not in PROBE_PROFILES:
         raise ValueError("Unsupported probe profile")
     sni, label = PROBE_PROFILES[profile]
+    if not re.fullmatch(r"[A-Za-z0-9.-]+", PROBE_SERVICE):
+        raise RuntimeError("QPROTECT_PROBE_SERVICE must be a DNS service name")
     job_name = f"qprotect-probe-{profile}-{secrets.token_hex(3)}"
     command = (
         "env OPENSSL_CONF=/opt/openssl-3.5.9/ssl/openssl.cnf "
         "LD_LIBRARY_PATH=/opt/openssl-3.5.9/lib64 "
         "/opt/openssl-3.5.9/bin/openssl s_client -brief -msg "
-        f"-connect {PROBE_SERVICE}:{8443 if False else '8443'} "
+        f"-connect {PROBE_SERVICE}:8443 "
         f"-servername {sni} -tls1_3 -groups X25519MLKEM768 </dev/null"
     )
     job = {
@@ -304,6 +317,41 @@ def run_probe(profile):
     }
 
 class Handler(BaseHTTPRequestHandler):
+    def authorized(self):
+        if not DASHBOARD_USERNAME or not DASHBOARD_PASSWORD:
+            return False
+        expected = "Basic " + base64.b64encode(
+            f"{DASHBOARD_USERNAME}:{DASHBOARD_PASSWORD}".encode()
+        ).decode()
+        return hmac.compare_digest(self.headers.get("Authorization", ""), expected)
+
+    def same_origin(self):
+        origin = self.headers.get("Origin", "")
+        host = self.headers.get("Host", "")
+        parsed = urlsplit(origin)
+        return parsed.scheme in ("http", "https") and bool(host) and hmac.compare_digest(
+            parsed.netloc.lower(), host.lower()
+        )
+
+    def read_json_body(self):
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError as error:
+            raise ValueError("Invalid Content-Length") from error
+        if length < 0 or length > 4096:
+            raise ValueError("Request body is too large")
+        return json.loads(self.rfile.read(length) or b"{}")
+
+    def require_auth(self):
+        if self.authorized():
+            return True
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", 'Basic realm="QProtect dashboard", charset="UTF-8"')
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        return False
+
     def send_json(self, code, payload):
         data = json.dumps(payload).encode()
         self.send_response(code)
@@ -314,6 +362,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        if not self.require_auth():
+            return
         if self.path == "/api/status":
             try:
                 self.send_json(200, status())
@@ -323,7 +373,7 @@ class Handler(BaseHTTPRequestHandler):
         page = "/" if self.path == "/" else self.path.lstrip("/")
         if page == "/":
             page = "index.html"
-        elif page not in ("index.html", "control.html", "observation.html", "topology.html", "styles.css"):
+        elif page not in ("index.html", "control.html", "observation.html", "topology.html", "how-it-works.html", "styles.css"):
             self.send_json(404, {"error": "not found"})
             return
         try:
@@ -341,10 +391,14 @@ class Handler(BaseHTTPRequestHandler):
         return
 
     def do_POST(self):
+        if not self.require_auth():
+            return
+        if not self.same_origin():
+            self.send_json(403, {"error": "same-origin request required"})
+            return
         if self.path == "/api/probe":
-            length = int(self.headers.get("Content-Length", "0"))
             try:
-                body = json.loads(self.rfile.read(length) or b"{}")
+                body = self.read_json_body()
                 self.send_json(200, run_probe(body.get("profile")))
             except (ValueError, RuntimeError, json.JSONDecodeError) as error:
                 self.send_json(400, {"error": str(error)})
@@ -352,9 +406,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/api/control":
             self.send_json(404, {"error": "not found"})
             return
-        length = int(self.headers.get("Content-Length", "0"))
         try:
-            body = json.loads(self.rfile.read(length) or b"{}")
+            body = self.read_json_body()
             self.send_json(200, apply_policy(body.get("policy")))
         except (ValueError, RuntimeError, json.JSONDecodeError) as error:
             self.send_json(400, {"error": str(error)})
@@ -363,4 +416,6 @@ class Handler(BaseHTTPRequestHandler):
         return
 
 if __name__ == "__main__":
+    if not DASHBOARD_USERNAME or not DASHBOARD_PASSWORD:
+        raise SystemExit("DASHBOARD_USERNAME and DASHBOARD_PASSWORD must be set")
     ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
