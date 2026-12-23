@@ -129,6 +129,10 @@ deployment and observe handshake protocol/cipher/curve values from QProtect
 pod access logs. Browser APIs are not used as evidence for negotiated KEX
 groups.
 
+See [How QProtect works](HOW_IT_WORKS.md) for the end-to-end build, TLS
+handshake, SNI identity selection, proxy, and observation flows. The same
+walkthrough is available in the dashboard's **How it works** page.
+
 ## Supported profiles
 
 ### `baseline`

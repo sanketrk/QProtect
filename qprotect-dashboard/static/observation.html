@@ -5,52 +5,128 @@
   <title>Runtime Observation · QProtect</title><link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <header class="topbar"><a class="brand" href="/"><span class="brand-mark">QP</span><span>QProtect</span></a><nav class="nav-links"><a href="/topology.html">Topology</a><a href="/control.html">Control</a><a class="active" href="/observation.html">Observation</a></nav></header>
-  <main class="shell">
-    <div class="page-head"><div><div class="eyebrow">Observation</div><h1>Runtime activity</h1><p class="lede">Timestamped handshake observations collected from QProtect runtime logs.</p></div><div class="status-chip">Live · 5 second refresh</div></div>
-    <section class="panel" style="margin-bottom:20px">
-      <h2>Run handshake probe</h2>
-      <p class="lede" style="font-size:.9rem">Runs the PQC-capable OpenSSL client inside the dashboard and extracts handshake stages, certificate identity, TLS suite, and negotiated key-exchange group. The raw <code>-msg</code> transcript is filtered to the relevant stages; it is not a packet capture or proof of every cryptographic internal step.</p>
-      <div style="display:flex;gap:10px;flex-wrap:wrap">
-        <button class="button" data-probe="classical">Probe classical</button>
-        <button class="button" data-probe="mldsa44">Probe ML-DSA-44</button>
-        <button class="button" data-probe="mldsa65">Probe ML-DSA-65</button>
+  <header class="topbar"><a class="brand" href="/"><span class="brand-mark">QP</span><span>QProtect</span></a><nav class="nav-links"><a href="/topology.html">Topology</a><a href="/control.html">Control</a><a class="active" href="/observation.html">Observation</a><a href="/how-it-works.html">How it works</a></nav></header>
+  <main class="shell observation-shell">
+    <div class="page-head"><div><div class="eyebrow">Observation</div><h1>Runtime activity</h1><p class="lede">Handshake and request records collected from QProtect access logs.</p></div><div class="status-chip" id="liveState" role="status">Connecting…</div></div>
+
+    <section class="panel probe-panel">
+      <div class="section-heading"><div><div class="eyebrow">Active check</div><h2>Run a handshake probe</h2></div><span class="quiet-label">TLS 1.3 · hybrid key exchange</span></div>
+      <p class="lede probe-copy">Connect with the PQC-capable OpenSSL client and inspect the negotiated protocol, cipher, key exchange and certificate identity. Probe output is diagnostic evidence, not a packet capture.</p>
+      <div class="probe-actions" role="group" aria-label="Choose a certificate profile">
+        <button class="button" data-probe="classical">Classical identity</button>
+        <button class="button secondary" data-probe="mldsa44">ML-DSA-44 identity</button>
+        <button class="button secondary" data-probe="mldsa65">ML-DSA-65 identity</button>
       </div>
-      <div id="probeStatus" class="notice">No probe run yet.</div>
-      <pre id="probeLog" style="max-height:320px;overflow:auto;background:#071426;color:#dcecff;padding:16px;border-radius:12px;white-space:pre-wrap">Full probe output will appear here.</pre>
+      <div id="probeStatus" class="notice" role="status" aria-live="polite">No probe run yet.</div>
+      <details class="probe-output"><summary>Probe transcript</summary><pre id="probeLog">Run a probe to see its filtered OpenSSL output.</pre></details>
     </section>
-    <section class="summary-grid">
+
+    <section class="summary-grid observation-summary" aria-label="Latest handshake summary">
       <div class="metric"><label>Latest protocol</label><strong id="protocol">Waiting</strong></div>
       <div class="metric"><label>Latest exchange</label><strong id="exchange">Waiting</strong></div>
-      <div class="metric"><label>Observed records</label><strong id="count">0</strong></div>
+      <div class="metric"><label>Records in view</label><strong id="count">0</strong></div>
     </section>
-    <section class="table-wrap">
-      <table><thead><tr><th>Observed at</th><th>Request</th><th>Protocol / cipher</th><th>Exchange</th><th>SNI</th><th>Backend target</th><th>Backend status</th><th>Times (req/upstream)</th></tr></thead><tbody id="rows"><tr><td colspan="8">No observations yet.</td></tr></tbody></table>
+
+    <section class="observation-section">
+      <div class="section-heading"><div><div class="eyebrow">Runtime evidence</div><h2>Recent requests</h2></div><span class="quiet-label">Newest first · up to 50 records</span></div>
+      <div id="dataError" class="notice error-notice" role="alert" hidden></div>
+      <div class="table-wrap observation-table-wrap"><table>
+        <thead><tr><th>Observed / pod</th><th>Request</th><th>TLS protocol / cipher</th><th>Key exchange</th><th>SNI</th><th>Upstream</th><th>HTTP / upstream</th><th>Time (req / upstream)</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="8" class="empty-cell">Waiting for QProtect records…</td></tr></tbody>
+      </table></div>
     </section>
-    <section class="panel" style="margin-top:20px">
-      <h2>Recent QProtect access logs</h2>
-      <p class="lede" style="font-size:.9rem">Raw records from the mounted Nginx access log.</p>
-      <pre id="rawLogs" style="margin:0;max-height:320px;overflow:auto;background:#071426;color:#dcecff;padding:16px;border-radius:12px;white-space:pre-wrap">Waiting for logs...</pre>
-    </section>
+
+    <details class="panel raw-panel"><summary><span><span class="eyebrow">Source records</span><strong>Recent access log lines</strong></span><span class="quiet-label">Newest first</span></summary><pre id="rawLogs">Waiting for logs…</pre></details>
   </main>
   <script>
-    document.querySelectorAll('[data-probe]').forEach(button=>button.addEventListener('click',async()=>{
-      document.querySelector('#probeStatus').textContent='Running probe...';
-      document.querySelector('#probeLog').textContent='Running PQC-capable OpenSSL client...';
-      const response=await fetch('/api/probe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profile:button.dataset.probe})});
-      const data=await response.json();
-      document.querySelector('#probeStatus').textContent=(data.label||button.dataset.probe)+': '+(data.status||'unknown')+' — '+(data.summary||data.error||'');
-      document.querySelector('#probeLog').textContent=data.log||JSON.stringify(data,null,2);
-    }));
-    function friendlyCurve(curve){if(!curve||curve.includes('log not yet'))return'Not observed';if(curve.includes('11ec')||curve.toUpperCase().includes('X25519'))return'Hybrid X25519 + ML-KEM-768';return curve;}
-    async function refresh(){
-      const data=await (await fetch('/api/status', {cache:'no-store'})).json(); const observations=data.observations||[];
-      document.querySelector('#count').textContent=observations.length;
-      if(observations.length){document.querySelector('#protocol').textContent=observations.at(-1).protocol||'Unknown';document.querySelector('#exchange').textContent=friendlyCurve(observations.at(-1).curve);}
-      document.querySelector('#rows').innerHTML=observations.length?observations.slice(-10).reverse().map(x=>'<tr><td>'+ (x.timestamp||'Unknown')+'</td><td>'+ (x.request||'HTTP request')+'</td><td>'+ (x.protocol||'Unknown')+' / '+ (x.cipher||'—')+'</td><td>'+friendlyCurve(x.curve)+'</td><td>'+ (x.sni||'—')+'</td><td>'+ (x.upstream||'—')+'</td><td>'+ (x.upstream_status||'—')+'</td><td>'+ (x.request_time||'—')+' / '+ (x.upstream_time||'—')+'</td></tr>').join(''):'<tr><td colspan="8">Open the login app through QProtect, then refresh this page.</td></tr>';
-      document.querySelector('#rawLogs').textContent=(data.logLines||[]).length ? data.logLines.slice().reverse().join('\n') : 'No access-log records yet.';
+    const $ = selector => document.querySelector(selector);
+    const emDash = '—';
+    function friendlyCurve(curve) {
+      if (!curve || curve === 'unknown') return 'Not observed';
+      if (curve.toLowerCase().includes('11ec') || curve.toUpperCase().includes('X25519MLKEM768')) return 'X25519 + ML-KEM-768';
+      return curve;
     }
-    refresh();setInterval(refresh,5000);
+    function cell(row, value, className) {
+      const td = document.createElement('td');
+      td.textContent = value || emDash;
+      if (className) td.className = className;
+      row.append(td);
+    }
+    function renderRows(observations) {
+      const rows = $('#rows');
+      rows.replaceChildren();
+      if (!observations.length) {
+        const row = document.createElement('tr');
+        const empty = document.createElement('td');
+        empty.colSpan = 8;
+        empty.className = 'empty-cell';
+        empty.textContent = 'No handshake records yet. Send a request through QProtect or run a probe.';
+        row.append(empty);
+        rows.append(row);
+        return;
+      }
+      observations.slice().reverse().forEach(item => {
+        const row = document.createElement('tr');
+        cell(row, `${item.timestamp || 'Unknown'}\n${item.pod || '—'}`, 'pod-cell');
+        const requestCell = document.createElement('td');
+        requestCell.textContent = item.request || 'HTTP request';
+        row.append(requestCell);
+        cell(row, `${item.protocol || 'Unknown'} / ${item.cipher || emDash}`);
+        cell(row, friendlyCurve(item.curve));
+        cell(row, item.sni);
+        cell(row, item.upstream);
+        cell(row, `${item.status || '—'} / ${item.upstream_status || '—'}`);
+        cell(row, `${item.request_time || '—'} / ${item.upstream_time || '—'}`);
+        rows.append(row);
+      });
+    }
+    let refreshInFlight = false;
+    async function refresh() {
+      if (refreshInFlight) return;
+      refreshInFlight = true;
+      try {
+        const response = await fetch('/api/status', {cache: 'no-store'});
+        if (!response.ok) throw new Error(`Dashboard status request failed (${response.status}).`);
+        const data = await response.json();
+        const observations = data.observations || [];
+        const latest = observations.at(-1);
+        $('#count').textContent = observations.length;
+        $('#protocol').textContent = latest?.protocol || 'Waiting';
+        $('#exchange').textContent = latest ? friendlyCurve(latest.curve) : 'Waiting';
+        renderRows(observations);
+        $('#rawLogs').textContent = (data.logLines || []).slice().reverse().join('\n') || 'No access-log records available.';
+        const errors = data.errors || [];
+        $('#dataError').hidden = errors.length === 0;
+        $('#dataError').textContent = errors.length ? `Some pod logs could not be read: ${errors.join(' · ')}` : '';
+        $('#liveState').textContent = errors.length ? 'Partial data' : `Updated ${new Date().toLocaleTimeString()}`;
+      } catch (error) {
+        $('#liveState').textContent = 'Connection error';
+        $('#dataError').hidden = false;
+        $('#dataError').textContent = error.message || 'Could not load runtime observations.';
+      } finally {
+        refreshInFlight = false;
+      }
+    }
+    document.querySelectorAll('[data-probe]').forEach(button => button.addEventListener('click', async () => {
+      const buttons = [...document.querySelectorAll('[data-probe]')];
+      buttons.forEach(item => item.disabled = true);
+      $('#probeStatus').textContent = 'Running probe…';
+      $('#probeLog').textContent = 'Connecting with the PQC-capable OpenSSL client…';
+      try {
+        const response = await fetch('/api/probe', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({profile: button.dataset.probe})});
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || `Probe request failed (${response.status}).`);
+        $('#probeStatus').textContent = `${data.label || button.dataset.probe}: ${data.status || 'unknown'} — ${data.summary || data.error || ''}`;
+        $('#probeLog').textContent = data.log || JSON.stringify(data, null, 2);
+      } catch (error) {
+        $('#probeStatus').textContent = error.message || 'Probe could not be completed.';
+        $('#probeLog').textContent = 'No probe transcript was returned.';
+      } finally {
+        buttons.forEach(item => item.disabled = false);
+      }
+    }));
+    refresh();
+    setInterval(refresh, 5000);
   </script>
 </body>
 </html>

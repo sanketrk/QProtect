@@ -27,7 +27,10 @@ data:
         log_format qprotect '$remote_addr - $remote_user [$time_local] '
                             '"$request" $status $body_bytes_sent '
                             '"$http_referer" "$http_user_agent" '
-                            'tls="$ssl_protocol" cipher="$ssl_cipher" curve="$ssl_curve"';
+                            'tls="$ssl_protocol" cipher="$ssl_cipher" curve="$ssl_curve" '
+                            'sni="$ssl_server_name" route="$server_name" '
+                            'upstream="$upstream_addr" upstream_status="$upstream_status" '
+                            'request_time=$request_time upstream_time=$upstream_response_time';
         access_log /opt/openresty/nginx/logs/access.log qprotect;
 
         upstream qprotect_upstream {
@@ -122,6 +125,9 @@ rules:
   - apiGroups: ["", "apps"]
     resources: ["pods"]
     verbs: ["get", "list"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create"]
   - apiGroups: [""]
     resources: ["pods/log"]
     verbs: ["get"]
@@ -164,6 +170,16 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.namespace
+            - name: DASHBOARD_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: qprotect-dashboard-auth
+                  key: username
+            - name: DASHBOARD_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: qprotect-dashboard-auth
+                  key: password
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
