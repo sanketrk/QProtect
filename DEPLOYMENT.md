@@ -5,9 +5,6 @@ supported, production-ready enterprise image. A prebuilt image is available
 only after the repository/container publishing workflow has run successfully;
 use it only if you trust the provenance, digest, and QProtect release process.
 
-At present, GitHub Actions publishing attempts are blocked by the account
-billing/runner status ("account is locked due to a billing issue"), so this
-repository does not have verified upstream prebuilt GHCR images to recommend.
 Forks or enterprises that need prebuilt images should run the workflow from
 their own funded/available Actions account and/or publish through a controlled
 enterprise registry.
@@ -101,6 +98,16 @@ echo "$GITHUB_TOKEN" | docker login ghcr.io -u USERNAME --password-stdin
 This example uses published/push-result image names and local test certificates.
 It is a demonstration, not a production deployment.
 
+Certificate generation is included for the hybrid example:
+
+- `scripts/prebuilt-hybrid-bootstrap.sh` creates
+  `prebuilt-certs/public-ecdsa/tls.{crt,key}` for `localhost` using an ECDSA
+  P-384 key.
+- It copies the public certificate to
+  `prebuilt-certs/upstream-ca/tls.crt`.
+- The script is for local test PKI only. Replace it with enterprise-issued
+  certificates and approved key handling for a real deployment.
+
 ```sh
 cd /path/to/QProtect
 chmod +x scripts/prebuilt-hybrid-bootstrap.sh
@@ -123,6 +130,47 @@ docker compose -f docker-compose.prebuilt-hybrid.yml down
 The full-PQC profiles, ML-DSA certificates, browser support, HSM/KMS integration,
 certificate trust, signing utility, and production identity policies require
 separate validation and are not covered by this local Compose example.
+
+### Full-PQC test certificates
+
+The full-PQC smoke test generates classical, ML-DSA-44, and ML-DSA-65 test
+certificates and cleans up them afterward. It is the authoritative repository
+example for the runtime-supported certificate layout:
+
+```sh
+export OPENSSL_SHA256='<approved checksum>'
+export OPENRESTY_SHA256='<approved checksum>'
+./tests/full-pqc-smoke.sh
+```
+
+The test harness creates:
+
+- `full-pqc-test-certs/classical/tls.{crt,key}`
+- `full-pqc-test-certs/mldsa44/tls.{crt,key}`
+- `full-pqc-test-certs/mldsa65/tls.{crt,key}`
+
+It removes `full-pqc-test-certs` on completion. Preserve copies temporarily by
+editing/running the certificate-generation portion yourself, or start from the
+generation commands in `tests/full-pqc-smoke.sh`.
+
+ML-DSA certificate generation requires the project's PQC-capable OpenSSL image
+and provider; ordinary workstation OpenSSL may not support `mldsa44` or
+`mldsa65`. This repository's full-PQC smoke test creates those certificates
+inside `qprotect:full-pqc`, then copies them out. These are test certificates,
+not an enterprise PKI process.
+
+For an enterprise deployment, obtain/issue certificates from an approved PKI
+provider and mount them at the paths referenced by the selected profile:
+
+- full-PQC classical:
+  `/etc/nginx/certs/classical/tls.{crt,key}`
+- full-PQC ML-DSA-44:
+  `/etc/nginx/certs/mldsa44/tls.{crt,key}`
+- full-PQC ML-DSA-65:
+  `/etc/nginx/certs/mldsa65/tls.{crt,key}`
+
+Validate native client support for ML-DSA certificates and chain trust before
+production use. Browser support and certificate verification behavior vary.
 
 ## Fork/enterprise checklist
 
