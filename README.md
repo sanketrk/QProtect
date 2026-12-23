@@ -137,7 +137,7 @@ Create the `qprotect-dashboard-auth` Secret before deploying the dashboard. The 
 <details>
 <summary><strong>Run the LoginApp demo</strong></summary>
 
-The Spring Boot LoginApp demonstrates request forwarding and cookie handling through QProtect:
+The Spring Boot LoginApp demonstrates request forwarding and cookie handling through QProtect. After a successful login, LoginApp issues a short-lived `HttpOnly`, `Secure`, `SameSite=Strict` HS256 JWS session cookie. QProtect verifies its signature and expiry before forwarding any request that carries it; invalid or expired cookies receive `401`. LoginApp validates the cookie again when serving the session endpoint. Set the same base64-encoded HMAC key of at least 32 bytes as `QPROTECT_SESSION_JWS_HMAC_KEY` in both services (the Compose example requires this value).
 
 ```sh
 docker build -t qprotect-login-app ./login-app

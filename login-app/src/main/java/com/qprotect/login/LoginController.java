@@ -27,7 +27,7 @@ public class LoginController {
   private static final String COOKIE_NAME = "QPROTECT_SESSION";
   private static final String USERNAME = System.getenv().getOrDefault("DEMO_USERNAME", "");
   private static final String PASSWORD_HASH = System.getenv().getOrDefault("DEMO_PASSWORD_BCRYPT", "");
-  private static final String SIGNING_SECRET = System.getenv().getOrDefault("DEMO_SIGNING_SECRET", "");
+  private static final String SIGNING_SECRET = System.getenv().getOrDefault("QPROTECT_SESSION_JWS_HMAC_KEY", "");
   private static final BCryptPasswordEncoder PASSWORD_ENCODER = new BCryptPasswordEncoder();
 
   @GetMapping(value = "/api/session", produces = MediaType.APPLICATION_JSON_VALUE)
