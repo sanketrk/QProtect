@@ -10,6 +10,8 @@
 
 </div>
 
+<p align="center"><img src="docs/assets/qprotect-edge-hero.svg" alt="QProtect protects traffic between clients and existing applications, with policy control and runtime observation" width="100%"></p>
+
 <table>
 <tr>
 <td align="center"><strong>🔐 Protect the connection</strong><br>Test hybrid TLS 1.3 key exchange</td>
@@ -90,7 +92,7 @@ flowchart LR
 
 ## Add the control and observation dashboard
 
-The separate dashboard can change an allowlisted key-exchange policy, run an OpenSSL probe, and inspect the values recorded by QProtect.
+The control and observation dashboard is an optional, separate workload. It can change an allowlisted key-exchange policy, run an OpenSSL probe, and inspect the values recorded by QProtect. The dashboard’s **How it works** page is served by that workload; [HOW_IT_WORKS.md](HOW_IT_WORKS.md) is the standalone project guide linked from this README.
 
 ```mermaid
 flowchart LR

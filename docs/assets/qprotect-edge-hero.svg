@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="520" viewBox="0 0 1440 520" role="img" aria-labelledby="title desc">
+  <title id="title">QProtect secures application traffic at the edge</title>
+  <desc id="desc">Client traffic enters the QProtect proxy, where modern and post-quantum connection security is negotiated before requests are forwarded to an existing application. An operator dashboard provides policy control and evidence.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#071426"/><stop offset=".58" stop-color="#0c2340"/><stop offset="1" stop-color="#103b58"/></linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#68e5ff"/><stop offset="1" stop-color="#5379ff"/></linearGradient>
+    <linearGradient id="flow" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#4b78ff"/><stop offset=".58" stop-color="#68e5ff"/><stop offset="1" stop-color="#5adcb1"/></linearGradient>
+    <radialGradient id="glow"><stop stop-color="#36cbea" stop-opacity=".24"/><stop offset="1" stop-color="#36cbea" stop-opacity="0"/></radialGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="180%"><feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#020916" flood-opacity=".36"/></filter>
+    <pattern id="grid" width="42" height="42" patternUnits="userSpaceOnUse"><path d="M42 0H0V42" fill="none" stroke="#bedcff" stroke-opacity=".055" stroke-width="1"/></pattern>
+    <marker id="arr" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto"><path d="M0 0 12 6 0 12Z" fill="#65dff2"/></marker>
+  </defs>
+  <rect width="1440" height="520" rx="28" fill="url(#bg)"/>
+  <rect width="1440" height="520" rx="28" fill="url(#grid)"/>
+  <ellipse cx="820" cy="250" rx="500" ry="340" fill="url(#glow)"/>
+  <circle cx="1280" cy="90" r="200" fill="none" stroke="#69e4ff" stroke-opacity=".08" stroke-width="1"/>
+  <circle cx="1280" cy="90" r="245" fill="none" stroke="#69e4ff" stroke-opacity=".055" stroke-width="1"/>
+  <text x="74" y="75" fill="#69e4ff" font-family="Inter,Arial,sans-serif" font-size="14" font-weight="800" letter-spacing="3">QPROTECT  /  PROTECT THE APPLICATION EDGE</text>
+  <text x="74" y="126" fill="#ffffff" font-family="Inter,Arial,sans-serif" font-size="30" font-weight="750">Post-quantum protection,</text>
+  <text x="74" y="164" fill="#ffffff" font-family="Inter,Arial,sans-serif" font-size="30" font-weight="750">without replacing your application.</text>
+  <text x="74" y="195" fill="#b9cce1" font-family="Inter,Arial,sans-serif" font-size="15">Test a stronger security edge in front of the services you already run.</text>
+
+  <path d="M292 327H492" fill="none" stroke="url(#flow)" stroke-width="4" stroke-linecap="round" marker-end="url(#arr)"/>
+  <path d="M881 327H1070" fill="none" stroke="url(#flow)" stroke-width="4" stroke-linecap="round" marker-end="url(#arr)"/>
+  <path d="M340 327H448" fill="none" stroke="#69e4ff" stroke-opacity=".45" stroke-width="12" stroke-linecap="round"/>
+  <path d="M928 327H1024" fill="none" stroke="#5adcb1" stroke-opacity=".32" stroke-width="12" stroke-linecap="round"/>
+
+  <g filter="url(#shadow)">
+    <rect x="74" y="260" width="220" height="132" rx="20" fill="#ffffff" fill-opacity=".96"/>
+    <rect x="492" y="226" width="389" height="202" rx="24" fill="#102c49" stroke="url(#edge)" stroke-width="2.5"/>
+    <rect x="1070" y="260" width="296" height="132" rx="20" fill="#ffffff" fill-opacity=".96"/>
+    <rect x="514" y="452" width="345" height="42" rx="13" fill="#ffffff" fill-opacity=".08" stroke="#69e4ff" stroke-opacity=".26"/>
+  </g>
+
+  <circle cx="111" cy="296" r="18" fill="#eaf0ff"/><path d="M102 297h18M111 288v18" stroke="#315efb" stroke-width="2.4" stroke-linecap="round"/>
+  <text x="140" y="301" fill="#62728a" font-family="Inter,Arial,sans-serif" font-size="11" font-weight="800" letter-spacing="1.5">CLIENT TRAFFIC</text>
+  <text x="98" y="348" fill="#12213a" font-family="Inter,Arial,sans-serif" font-size="18" font-weight="750">Browser or service</text>
+  <text x="98" y="373" fill="#61708a" font-family="Inter,Arial,sans-serif" font-size="13">Secure HTTPS connection</text>
+
+  <path d="M536 274 686 250l151 24v58c0 47-31 78-151 91-120-13-150-44-150-91Z" fill="#69e4ff" fill-opacity=".07" stroke="#69e4ff" stroke-opacity=".42" stroke-width="1.4"/>
+  <path d="M607 325l47 46 87-100" fill="none" stroke="url(#edge)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="686" y="302" text-anchor="middle" fill="#69e4ff" font-family="Inter,Arial,sans-serif" font-size="11" font-weight="800" letter-spacing="2">QPROTECT EDGE</text>
+  <text x="686" y="397" text-anchor="middle" fill="#eaf4ff" font-family="Inter,Arial,sans-serif" font-size="13" font-weight="650">Hybrid encryption · server identity · routing</text>
+
+  <circle cx="1108" cy="296" r="18" fill="#eaf8ef"/><path d="M1100 301h16M1102 295h12M1105 289h6" stroke="#08783f" stroke-width="2.4" stroke-linecap="round"/>
+  <text x="1137" y="301" fill="#62728a" font-family="Inter,Arial,sans-serif" font-size="11" font-weight="800" letter-spacing="1.5">APPLICATION</text>
+  <text x="1094" y="348" fill="#12213a" font-family="Inter,Arial,sans-serif" font-size="18" font-weight="750">Your existing service</text>
+  <text x="1094" y="373" fill="#61708a" font-family="Inter,Arial,sans-serif" font-size="13">Keep the app. Upgrade the edge.</text>
+
+  <circle cx="542" cy="473" r="5" fill="#69e4ff"/><text x="560" y="478" fill="#d6e7f8" font-family="Inter,Arial,sans-serif" font-size="12" font-weight="650">CONTROL POLICY</text>
+  <circle cx="684" cy="473" r="5" fill="#69e4ff"/><text x="702" y="478" fill="#d6e7f8" font-family="Inter,Arial,sans-serif" font-size="12" font-weight="650">PROBE</text>
+  <circle cx="764" cy="473" r="5" fill="#69e4ff"/><text x="782" y="478" fill="#d6e7f8" font-family="Inter,Arial,sans-serif" font-size="12" font-weight="650">OBSERVE</text>
+</svg>
