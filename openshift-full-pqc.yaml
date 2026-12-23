@@ -1,0 +1,130 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qprotect-full-pqc
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: qprotect-full-pqc
+  template:
+    metadata:
+      labels:
+        app: qprotect-full-pqc
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: qprotect
+          image: registry.example.invalid/qprotect@sha256:CHANGE_ME
+          imagePullPolicy: Always
+          ports:
+            - name: https
+              containerPort: 8443
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          volumeMounts:
+            - name: dashboard-config
+              mountPath: /opt/openresty/nginx/conf/nginx.conf
+              subPath: nginx.conf
+              readOnly: true
+            - name: classical
+              mountPath: /etc/nginx/certs/classical
+              readOnly: true
+            - name: mldsa44
+              mountPath: /etc/nginx/certs/mldsa44
+              readOnly: true
+            - name: mldsa65
+              mountPath: /etc/nginx/certs/mldsa65
+              readOnly: true
+            - name: nginx-logs
+              mountPath: /opt/openresty/nginx/logs
+            - name: tmp
+              mountPath: /tmp
+            - name: run
+              mountPath: /var/run
+      volumes:
+        - name: dashboard-config
+          configMap:
+            name: qprotect-dashboard-config
+        - name: classical
+          secret:
+            secretName: qprotect-classical
+        - name: mldsa44
+          secret:
+            secretName: qprotect-mldsa44
+        - name: mldsa65
+          secret:
+            secretName: qprotect-mldsa65
+        - name: nginx-logs
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        - name: run
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: qprotect-full-pqc
+spec:
+  selector:
+    app: qprotect-full-pqc
+  ports:
+    - name: https
+      port: 443
+      targetPort: 8443
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: qprotect-classical
+spec:
+  host: classical.example.invalid
+  to:
+    kind: Service
+    name: qprotect-full-pqc
+  port:
+    targetPort: https
+  tls:
+    termination: passthrough
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: qprotect-mldsa44
+spec:
+  host: mldsa44.example.internal
+  to:
+    kind: Service
+    name: qprotect-full-pqc
+  port:
+    targetPort: https
+  tls:
+    termination: passthrough
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: qprotect-mldsa65
+spec:
+  host: mldsa65.example.internal
+  to:
+    kind: Service
+    name: qprotect-full-pqc
+  port:
+    targetPort: https
+  tls:
+    termination: passthrough

@@ -1,0 +1,29 @@
+# Build outputs
+**/target/
+**/build/
+**/.gradle/
+**/.idea/
+**/.vscode/
+**/__pycache__/
+*.py[cod]
+
+# Runtime/generated certificates and keys
+certs/*
+!certs/.gitkeep
+**/*-test-certs/
+full-pqc-login-certs/
+
+# Local secrets and environment files
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.jks
+
+# OS/editor files
+.DS_Store
+*.swp
+
+# Agent modernization session artifacts
+.github/modernize/

@@ -1,0 +1,27 @@
+services:
+  qprotect:
+    image: qprotect:hybrid
+    ports:
+      - "8443:8443"
+    volumes:
+      - ./test-certs/public-ecdsa:/etc/nginx/certs/public-ecdsa:ro
+    depends_on:
+      - qprotect-upstream
+
+  qprotect-upstream:
+    image: qprotect:hybrid
+    command:
+      - /opt/openssl-3.5.9/bin/openssl
+      - s_server
+      - -accept
+      - "9443"
+      - -cert
+      - /etc/nginx/certs/public-ecdsa/tls.crt
+      - -key
+      - /etc/nginx/certs/public-ecdsa/tls.key
+      - -tls1_3
+      - -groups
+      - X25519MLKEM768
+      - -www
+    volumes:
+      - ./test-certs/public-ecdsa:/etc/nginx/certs/public-ecdsa:ro

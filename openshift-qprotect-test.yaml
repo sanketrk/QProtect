@@ -1,0 +1,46 @@
+# Local CRC test deployment. Replace the integrated-registry image reference
+# and test upstream with the approved production image/upstream for releases.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qprotect-upstream
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: qprotect-upstream
+  template:
+    metadata:
+      labels:
+        app: qprotect-upstream
+    spec:
+      containers:
+        - name: upstream
+          image: image-registry.openshift-image-registry.svc:5000/qprotect/qprotect:hybrid
+          command: [/opt/openssl-3.5.9/bin/openssl]
+          args: [s_server, -accept, "9443", -cert, /etc/nginx/certs/public-ecdsa/tls.crt, -key, /etc/nginx/certs/public-ecdsa/tls.key, -tls1_3, -groups, X25519MLKEM768, -www]
+          ports:
+            - containerPort: 9443
+          volumeMounts:
+            - name: cert
+              mountPath: /etc/nginx/certs/public-ecdsa
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: cert
+          secret:
+            secretName: public-ecdsa
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: qprotect-upstream
+spec:
+  selector:
+    app: qprotect-upstream
+  ports:
+    - port: 9443
+      targetPort: 9443

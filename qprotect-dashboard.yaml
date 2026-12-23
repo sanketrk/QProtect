@@ -1,0 +1,198 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: qprotect-dashboard-config
+data:
+  nginx.conf: |
+    worker_processes auto;
+
+    error_log /opt/openresty/nginx/logs/error.log notice;
+    pid /var/run/nginx.pid;
+
+    events {
+        worker_connections 1024;
+    }
+
+    http {
+        include /opt/openresty/nginx/conf/mime.types;
+        default_type application/octet-stream;
+
+        ssl_session_cache shared:SSL:50m;
+        ssl_session_timeout 1d;
+        ssl_session_tickets off;
+        ssl_protocols TLSv1.3;
+        ssl_ecdh_curve X25519MLKEM768:prime256v1:secp384r1;
+        ssl_prefer_server_ciphers on;
+
+        log_format qprotect '$remote_addr - $remote_user [$time_local] '
+                            '"$request" $status $body_bytes_sent '
+                            '"$http_referer" "$http_user_agent" '
+                            'tls="$ssl_protocol" cipher="$ssl_cipher" curve="$ssl_curve"';
+        access_log /opt/openresty/nginx/logs/access.log qprotect;
+
+        upstream qprotect_upstream {
+            server {{QPROTECT_UPSTREAM_HOST}}:{{QPROTECT_UPSTREAM_PORT}};
+            keepalive 64;
+        }
+
+        server {
+            listen 8443 ssl default_server;
+            server_name _;
+            ssl_certificate /etc/nginx/certs/classical/tls.crt;
+            ssl_certificate_key /etc/nginx/certs/classical/tls.key;
+
+            location = /healthz {
+                access_log off;
+                default_type application/json;
+                return 200 '{"status":"ok","profile":"full-pqc"}';
+            }
+            location = /readyz {
+                access_log off;
+                default_type application/json;
+                return 200 '{"status":"ready","profile":"full-pqc"}';
+            }
+            location / {
+                proxy_http_version 1.1;
+                proxy_set_header Host $host;
+                proxy_set_header X-Real-IP $remote_addr;
+                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-Proto $scheme;
+                proxy_set_header X-QProtect-TLS-Protocol $ssl_protocol;
+                proxy_set_header X-QProtect-TLS-Cipher $ssl_cipher;
+                proxy_set_header X-QProtect-TLS-Curve $ssl_curve;
+                proxy_pass http://qprotect_upstream;
+            }
+        }
+
+        server {
+            listen 8443 ssl;
+            server_name mldsa44.example.internal;
+            ssl_certificate /etc/nginx/certs/mldsa44/tls.crt;
+            ssl_certificate_key /etc/nginx/certs/mldsa44/tls.key;
+            location / {
+                proxy_http_version 1.1;
+                proxy_set_header Host $host;
+                proxy_set_header X-Real-IP $remote_addr;
+                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-Proto $scheme;
+                proxy_set_header X-QProtect-TLS-Protocol $ssl_protocol;
+                proxy_set_header X-QProtect-TLS-Cipher $ssl_cipher;
+                proxy_set_header X-QProtect-TLS-Curve $ssl_curve;
+                proxy_pass http://qprotect_upstream;
+            }
+        }
+
+        server {
+            listen 8443 ssl;
+            server_name mldsa65.example.internal;
+            ssl_certificate /etc/nginx/certs/mldsa65/tls.crt;
+            ssl_certificate_key /etc/nginx/certs/mldsa65/tls.key;
+            location / {
+                proxy_http_version 1.1;
+                proxy_set_header Host $host;
+                proxy_set_header X-Real-IP $remote_addr;
+                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-Proto $scheme;
+                proxy_set_header X-QProtect-TLS-Protocol $ssl_protocol;
+                proxy_set_header X-QProtect-TLS-Cipher $ssl_cipher;
+                proxy_set_header X-QProtect-TLS-Curve $ssl_curve;
+                proxy_pass http://qprotect_upstream;
+            }
+        }
+    }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: qprotect-dashboard
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: qprotect-dashboard
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["qprotect-dashboard-config"]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["qprotect-full-pqc"]
+    verbs: ["get", "patch"]
+  - apiGroups: ["", "apps"]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: qprotect-dashboard
+subjects:
+  - kind: ServiceAccount
+    name: qprotect-dashboard
+roleRef:
+  kind: Role
+  name: qprotect-dashboard
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qprotect-dashboard
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: qprotect-dashboard
+  template:
+    metadata:
+      labels:
+        app: qprotect-dashboard
+    spec:
+      serviceAccountName: qprotect-dashboard
+      containers:
+        - name: dashboard
+          image: registry.example.invalid/qprotect-dashboard:CHANGE_ME
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65532
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: qprotect-dashboard
+spec:
+  selector:
+    app: qprotect-dashboard
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: qprotect-dashboard
+spec:
+  to:
+    kind: Service
+    name: qprotect-dashboard
+  port:
+    targetPort: http
+  tls:
+    termination: edge
