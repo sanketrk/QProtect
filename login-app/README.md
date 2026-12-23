@@ -3,13 +3,15 @@
 Browser-facing test application for QProtect.
 
 The demo login uses environment-provided credentials and a short-lived,
-HMAC-signed stateless session token. Configuration is intentionally not
-bundled with the repository:
+HS256-signed JWS session cookie. QProtect validates the JWS signature and
+expiration before forwarding requests that carry the cookie. LoginApp also
+validates the cookie when it handles `/api/session`. QProtect and LoginApp
+must receive the same base64-encoded HMAC key:
 
 ```sh
 export DEMO_USERNAME='demo'
 export DEMO_PASSWORD_BCRYPT='<bcrypt hash>'
-export DEMO_SIGNING_SECRET='<base64-encoded secret of at least 32 bytes>'
+export QPROTECT_SESSION_JWS_HMAC_KEY='<base64-encoded secret of at least 32 bytes>'
 ```
 
 The session cookie is `HttpOnly`, `Secure`, and `SameSite=Strict`. This is a
