@@ -22,24 +22,6 @@
 
 ## One request, end to end
 
-```mermaid
-flowchart LR
-    C([Browser or service]) -->|Secure HTTPS| R[OpenShift Route<br/>passes TLS through]
-    R --> Q{{QProtect<br/>negotiates encryption<br/>selects server identity}}
-    Q -->|Forwards normal web request| A[Your application]
-    A -->|Response| Q
-    Q -->|Encrypted response| C
-    D[Operator dashboard] -.->|Set policy · run probe · inspect logs| Q
-    classDef client fill:#eaf0ff,stroke:#315efb,color:#10213a,stroke-width:2px
-    classDef proxy fill:#0d2038,stroke:#69e4ff,color:#fff,stroke-width:3px
-    classDef app fill:#eaf8ef,stroke:#08783f,color:#10213a,stroke-width:2px
-    classDef control fill:#f4f2ff,stroke:#8277e8,color:#29245f,stroke-width:2px
-    class C,R client
-    class Q proxy
-    class A app
-    class D control
-```
-
 **In plain English:** the client connects securely to QProtect. QProtect checks the requested website name, selects the matching certificate, and forwards the web request to the existing app. The app does not need to understand the TLS handshake.
 
 <details>
