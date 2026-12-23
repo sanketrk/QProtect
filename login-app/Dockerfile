@@ -4,7 +4,7 @@ COPY gradlew .
 COPY gradle gradle
 COPY settings.gradle build.gradle ./
 COPY src ./src
-RUN chmod +x gradlew && ./gradlew --no-daemon -x test bootJar
+RUN gradle --no-daemon -x test bootJar
 
 FROM eclipse-temurin:25-jre
 RUN useradd --uid 1001 --create-home --home-dir /app app

@@ -10,6 +10,8 @@
 # Runtime/generated certificates and keys
 certs/*
 !certs/.gitkeep
+prebuilt-certs/
+session-signing-keys/
 **/*-test-certs/
 full-pqc-login-certs/
 

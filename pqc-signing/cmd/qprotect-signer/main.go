@@ -36,7 +36,7 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 
 func decodeAlgorithm(value string) (string, error) {
 	switch value {
-	case "ML-DSA-44", "ML-DSA-65":
+	case "ML-DSA-44", "ML-DSA-65", "ML-DSA-87":
 		return value, nil
 	default:
 		return "", fmt.Errorf("unsupported algorithm")
@@ -114,7 +114,7 @@ func signHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	headerJSON, err := json.Marshal(map[string]string{
-		"alg": algorithm, "kid": request.KeyID, "typ": "JWS",
+		"alg": algorithm, "kid": request.KeyID, "typ": "JWT",
 	})
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errorResponse{"could not encode header"})
@@ -171,9 +171,14 @@ func verifyHandler(w http.ResponseWriter, r *http.Request) {
 	var header struct {
 		Algorithm string `json:"alg"`
 		KeyID     string `json:"kid"`
+		Type      string `json:"typ"`
 	}
 	if err := json.Unmarshal(headerJSON, &header); err != nil {
 		writeJSON(w, http.StatusBadRequest, errorResponse{"invalid header JSON"})
+		return
+	}
+	if header.Type != "JWT" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{"unsupported token type"})
 		return
 	}
 	algorithm, err := decodeAlgorithm(header.Algorithm)

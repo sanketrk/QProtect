@@ -1,17 +1,17 @@
 # QProtect PQC signing utility
 
-This signing utility provides an initial ML-DSA-44/65 signing and verification boundary
+This signing utility provides an initial ML-DSA-44/65/87 signing and verification boundary
 for software-key test deployments. It is not HSM/KMS production integration.
 
 ## API
 
-- `POST /sign` with `{"algorithm":"ML-DSA-44|ML-DSA-65","key_id":"...","payload":"..."}`
+- `POST /sign` with `{"algorithm":"ML-DSA-44|ML-DSA-65|ML-DSA-87","key_id":"...","payload":"..."}`
 - `POST /verify` with `{"jws":"..."}`.
 - `GET /healthz`.
 
-The compact JWS uses the URL-safe base64 header/payload/signature form. JOSE
-algorithm identifiers and ecosystem interoperability must be approved separately;
-this is not a claim of standardized JOSE/JWT support.
+The compact JWS uses URL-safe base64 header/payload/signature encoding and the
+registered `ML-DSA-44`, `ML-DSA-65`, and `ML-DSA-87` JOSE algorithm identifiers
+from [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964.html).
 
 ## Keys
 
@@ -22,6 +22,8 @@ this is not a claim of standardized JOSE/JWT support.
 <key-id>/ml_dsa_44.pub
 <key-id>/ml_dsa_65.key
 <key-id>/ml_dsa_65.pub
+<key-id>/ml_dsa_87.key
+<key-id>/ml_dsa_87.pub
 ```
 
 Private keys mounted into the software test provider are development/test only.

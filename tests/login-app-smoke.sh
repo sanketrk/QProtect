@@ -37,6 +37,7 @@ docker network create qprotect-login-test-smoke >/dev/null
 docker run -d --name qprotect-login-app-smoke --network qprotect-login-test-smoke \
   -e DEMO_USERNAME=demo \
   -e 'DEMO_PASSWORD_BCRYPT=$2a$10$C9jiAG3GNjX4bdfVFyphLeY1nCisC08rUvDiQOGCNMLWopgckP5q6' \
+  -e QPROTECT_SESSION_JWS_ALGORITHM=HS256 \
   -e QPROTECT_SESSION_JWS_HMAC_KEY="${QPROTECT_SESSION_JWS_HMAC_KEY}" \
   --network-alias qprotect-login-app \
   qprotect-login-app >/dev/null
@@ -44,6 +45,7 @@ docker run -d --name qprotect-login-app-smoke --network qprotect-login-test-smok
 docker run -d --name qprotect-login-proxy-smoke --network qprotect-login-test-smoke \
   -e QPROTECT_UPSTREAM_HOST=qprotect-login-app \
   -e QPROTECT_UPSTREAM_PORT=8080 \
+  -e QPROTECT_SESSION_JWS_ALGORITHM=HS256 \
   -e QPROTECT_SESSION_JWS_HMAC_KEY="${QPROTECT_SESSION_JWS_HMAC_KEY}" \
   -p 127.0.0.1:19448:8443 \
   -v "${root}/login-app-test-certs/public-ecdsa:/etc/nginx/certs/public-ecdsa:ro" \
@@ -75,17 +77,17 @@ grep -q "Negotiated TLS1.3 group: X25519MLKEM768" /tmp/qprotect-login-transport.
 docker exec qprotect-login-proxy-smoke sh -lc \
   'printf "POST /api/login HTTP/1.0\r\nHost: localhost\r\nOrigin: https://localhost\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 27\r\n\r\nusername=demo&password=demo" | timeout 20s env OPENSSL_CONF=/opt/openssl-3.5.9/ssl/openssl.cnf LD_LIBRARY_PATH=/opt/openssl-3.5.9/lib64 /opt/openssl-3.5.9/bin/openssl s_client -quiet -connect 127.0.0.1:8443 -servername localhost -tls1_3 -groups X25519MLKEM768' \
   2>&1 | tee /tmp/qprotect-login-proxy.txt
-grep -q "Set-Cookie: QPROTECT_SESSION=" /tmp/qprotect-login-proxy.txt
+grep -q "Set-Cookie: QPROTECT_SESSION_0=" /tmp/qprotect-login-proxy.txt
 
-session_token="$(sed -n 's/^Set-Cookie: QPROTECT_SESSION=\([^;]*\).*/\1/p' /tmp/qprotect-login-proxy.txt | head -n 1)"
+session_token="$(sed -n 's/^Set-Cookie: QPROTECT_SESSION_0=\([^;]*\).*/\1/p' /tmp/qprotect-login-proxy.txt | head -n 1)"
 test -n "${session_token}"
 docker exec -e SESSION_TOKEN="${session_token}" qprotect-login-proxy-smoke sh -lc \
-  'printf "GET /api/session HTTP/1.0\r\nHost: localhost\r\nCookie: QPROTECT_SESSION=%s\r\n\r\n" "$SESSION_TOKEN" | timeout 20s env OPENSSL_CONF=/opt/openssl-3.5.9/ssl/openssl.cnf LD_LIBRARY_PATH=/opt/openssl-3.5.9/lib64 /opt/openssl-3.5.9/bin/openssl s_client -quiet -connect 127.0.0.1:8443 -servername localhost -tls1_3 -groups X25519MLKEM768' \
+  'printf "GET /api/session HTTP/1.0\r\nHost: localhost\r\nCookie: QPROTECT_SESSION_0=%s\r\n\r\n" "$SESSION_TOKEN" | timeout 20s env OPENSSL_CONF=/opt/openssl-3.5.9/ssl/openssl.cnf LD_LIBRARY_PATH=/opt/openssl-3.5.9/lib64 /opt/openssl-3.5.9/bin/openssl s_client -quiet -connect 127.0.0.1:8443 -servername localhost -tls1_3 -groups X25519MLKEM768' \
   2>&1 | tee /tmp/qprotect-session-valid.txt
 grep -q '"authenticated":true' /tmp/qprotect-session-valid.txt
 
 docker exec qprotect-login-proxy-smoke sh -lc \
-  'printf "GET /api/session HTTP/1.0\r\nHost: localhost\r\nCookie: QPROTECT_SESSION=invalid\r\n\r\n" | timeout 20s env OPENSSL_CONF=/opt/openssl-3.5.9/ssl/openssl.cnf LD_LIBRARY_PATH=/opt/openssl-3.5.9/lib64 /opt/openssl-3.5.9/bin/openssl s_client -quiet -connect 127.0.0.1:8443 -servername localhost -tls1_3 -groups X25519MLKEM768' \
+  'printf "GET /api/session HTTP/1.0\r\nHost: localhost\r\nCookie: QPROTECT_SESSION_0=invalid\r\n\r\n" | timeout 20s env OPENSSL_CONF=/opt/openssl-3.5.9/ssl/openssl.cnf LD_LIBRARY_PATH=/opt/openssl-3.5.9/lib64 /opt/openssl-3.5.9/bin/openssl s_client -quiet -connect 127.0.0.1:8443 -servername localhost -tls1_3 -groups X25519MLKEM768' \
   2>&1 | tee /tmp/qprotect-session-invalid.txt
 if ! grep -q 'HTTP/1.1 401' /tmp/qprotect-session-invalid.txt; then
   echo "QProtect did not reject an invalid session cookie" >&2
