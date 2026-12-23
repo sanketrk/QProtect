@@ -1,0 +1,22 @@
+services:
+  qprotect:
+    image: ghcr.io/sanketrk/qprotect-hybrid:main
+    ports:
+      - "9448:8443"
+    volumes:
+      - ./prebuilt-certs/public-ecdsa:/etc/nginx/certs/public-ecdsa:ro
+      - ./prebuilt-certs/upstream-ca:/etc/nginx/certs/upstream-ca:ro
+    environment:
+      QPROTECT_UPSTREAM_HOST: login-app
+      QPROTECT_UPSTREAM_PORT: 8080
+    depends_on:
+      - login-app
+
+  login-app:
+    image: ghcr.io/sanketrk/qprotect-login-app:main
+    environment:
+      DEMO_USERNAME: demo
+      DEMO_PASSWORD_BCRYPT: '$2a$10$C9jiAG3GNjX4bdfVFyphLeY1nCisC08rUvDiQOGCNMLWopgckP5q6'
+      DEMO_SIGNING_SECRET: SyvaDwJPzGxkW1Hp53pvKoviHFV8QhYSt4ebHMlf1Po=
+    expose:
+      - "8080"

@@ -184,6 +184,12 @@ uses a PQC-capable OpenSSL client for transport evidence.
 
 ### Docker smoke deployment
 
+For enterprise/source and prebuilt-container deployment choices, see
+[DEPLOYMENT.md](DEPLOYMENT.md). It documents both local fork/source builds and
+the expectations for GitHub Packages publishing. No official prebuilt image
+should be assumed available until the publishing workflow has run successfully
+and the package/digest has been verified.
+
 Docker smoke tests require approved source checksums and a running Docker
 daemon:
 
