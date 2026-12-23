@@ -5,6 +5,10 @@
 QProtect is an experimental reverse proxy for teams evaluating how
 post-quantum TLS can be introduced in front of existing applications.
 
+> **New to QProtect?** Start with the [How it works guide](HOW_IT_WORKS.md)
+> for diagrams of the build, TLS handshake, SNI certificate selection, and
+> observation flow.
+
 Its purpose is not to replace every identity, PKI, HSM, or application signing
 system. It provides a focused integration point for:
 
