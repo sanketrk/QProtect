@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" fill="none" role="img" aria-label="Server identity certificate icon">
+  <path d="M11 5.5h13l6 6v15H11v-21Z" stroke="#4774E8" stroke-width="1.7" stroke-linejoin="round"/>
+  <path d="M24 5.5v6h6M15 16h11M15 20h8" stroke="#26AFC0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="24.5" cy="27" r="5.5" fill="#fff" stroke="#4774E8" stroke-width="1.6"/>
+  <path d="m22.5 27 1.4 1.4 2.8-3" stroke="#26AFC0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
