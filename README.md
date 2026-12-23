@@ -20,10 +20,6 @@
 </tr>
 </table>
 
-## One request, end to end
-
-**In plain English:** the client connects securely to QProtect. QProtect checks the requested website name, selects the matching certificate, and forwards the web request to the existing app. The app does not need to understand the TLS handshake.
-
 <details>
 <summary><strong>What do TLS, SNI, and PQC mean?</strong></summary>
 
@@ -71,14 +67,6 @@ flowchart LR
 | ML-DSA-44/65 software signing utility | Sign/verify smoke-tested |
 | OpenShift restricted-v2 arbitrary UID | CRC/OpenShift Local runtime-tested |
 | Passthrough Route and hybrid proxy request | CRC/OpenShift Local runtime-tested |
-
-## Probe and observation views
-
-The dashboard runs a PQC-capable OpenSSL probe and displays handshake details recorded in QProtect access logs.
-
-<p><strong>Handshake probe</strong><br><img src="docs/assets/screenshots/handshake-probe.png" alt="QProtect dashboard showing an ML-DSA-44 TLS 1.3 probe result with hybrid X25519 and ML-KEM-768 key exchange" width="100%"><br><sub>ML-DSA-44 test identity; the certificate shown is self-signed.</sub></p>
-
-<p><strong>Runtime observation</strong><br><img src="docs/assets/screenshots/runtime-observation.png" alt="QProtect dashboard showing TLS 1.3, hybrid X25519 and ML-KEM-768, and recent request records from QProtect access logs" width="100%"><br><sub>Recent requests with negotiated TLS protocol, cipher, key exchange, and requested site name.</sub></p>
 
 ## Add the control and observation dashboard
 
