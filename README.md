@@ -20,6 +20,10 @@
 </tr>
 </table>
 
+## Who QProtect is for
+
+QProtect is for platform, infrastructure, and security teams evaluating post-quantum TLS in front of applications they already run. It gives application teams a way to explore the connection changes without rewriting the application.
+
 <a id="probe-and-observation"></a>
 ## Probe and observation
 
