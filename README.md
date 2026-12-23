@@ -15,7 +15,7 @@
 <table>
 <tr>
 <td align="center"><img src="docs/assets/icon-connection.svg" width="36" height="36" alt=""><br><strong>Protect the connection</strong><br>Test hybrid TLS 1.3 key exchange</td>
-<td align="center"><img src="docs/assets/icon-identity.svg" width="36" height="36" alt=""><br><strong>Choose server identity</strong><br>Serve classical or ML-DSA certificates by hostname</td>
+<td align="center"><img src="docs/assets/icon-identity.svg" width="36" height="36" alt=""><br><strong>Choose server identity</strong><br>Present the right server certificate for each site</td>
 <td align="center"><img src="docs/assets/icon-observation.svg" width="36" height="36" alt=""><br><strong>See what happened</strong><br>Inspect negotiated values from OpenSSL and proxy logs</td>
 </tr>
 </table>
