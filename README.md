@@ -1,31 +1,49 @@
-# QProtect
+<div align="center">
 
-**Open-source PQC-enabled reverse proxy, built on OpenResty**
+<h1>QProtect</h1>
 
-QProtect is an experimental reverse proxy for teams evaluating how
-post-quantum TLS can be introduced in front of existing applications.
+<h3>Explore hybrid post-quantum TLS at the reverse proxy layer</h3>
 
-> **New to QProtect?** Start with the [How it works guide](HOW_IT_WORKS.md)
-> for diagrams of the build, TLS handshake, SNI certificate selection, and
-> observation flow.
+<p><strong>OpenResty + a custom OpenSSL 3.5.9 runtime · TLS 1.3 · SNI-based identity routing</strong></p>
 
-Its purpose is not to replace every identity, PKI, HSM, or application signing
-system. It provides a focused integration point for:
+<p>
+  <a href="https://openresty.org/"><img alt="OpenResty 1.27.1.2" src="https://img.shields.io/badge/OpenResty-1.27.1.2-00A86B?logo=nginx&logoColor=white"></a>
+  <a href="https://www.openssl.org/"><img alt="OpenSSL 3.5.9" src="https://img.shields.io/badge/OpenSSL-3.5.9-721412?logo=openssl&logoColor=white"></a>
+  <a href="#runtime-tested-capabilities"><img alt="TLS 1.3" src="https://img.shields.io/badge/TLS-1.3-315EFB"></a>
+  <a href="#assurance-and-security"><img alt="Experimental" src="https://img.shields.io/badge/status-experimental-orange"></a>
+</p>
 
-- hybrid TLS key establishment;
-- classical and PQC certificate profiles;
-- SNI-based routing between those profiles;
-- and upstream TLS policy.
+<p><strong><a href="HOW_IT_WORKS.md">Read the How it works guide →</a></strong> &nbsp;·&nbsp; <a href="#runtime-tested-capabilities">Explore runtime evidence</a> &nbsp;·&nbsp; <a href="DEPLOYMENT.md">Deployment guide</a></p>
 
-In practical terms, QProtect lets an operator place an OpenResty/OpenSSL-based
-edge proxy in front of a service and test whether a hybrid/post-quantum TLS
-runtime can negotiate, route, and proxy traffic on container and OpenShift
-platforms.
+</div>
 
-> **Current maturity:** experimental/research runtime. QProtect has
-> runtime smoke evidence for hybrid `X25519MLKEM768` and ML-DSA-44/65 SNI
-> profiles in pinned test builds. It is not production-ready, not certified,
-> and not a claim of universal interoperability or “PQC-safe” assurance.
+> **Experimental runtime:** QProtect has smoke-test evidence for hybrid `X25519MLKEM768` and ML-DSA-44/65 SNI profiles in pinned test builds. It is not production-ready or certified, and it does not claim universal interoperability or “PQC-safe” assurance.
+
+## At a glance
+
+```mermaid
+flowchart LR
+    C([Client]) -->|TLS 1.3 · SNI · key share| R[OpenShift Route<br/>TLS passthrough]
+    R -->|Encrypted TLS| Q{{QProtect<br/>OpenResty + OpenSSL 3.5.9}}
+    Q -->|Select group + certificate| H[(TLS handshake)]
+    H -->|HTTP after TLS termination| A[Upstream application]
+    Q -.->|Access log evidence| D[Control & observation dashboard]
+    D -.->|Allowlisted policy + probe| Q
+    classDef client fill:#eaf0ff,stroke:#315efb,color:#10213a,stroke-width:2px
+    classDef proxy fill:#0d2038,stroke:#69e4ff,color:#fff,stroke-width:3px
+    classDef app fill:#eaf8ef,stroke:#08783f,color:#10213a,stroke-width:2px
+    classDef evidence fill:#f4f2ff,stroke:#8277e8,color:#29245f,stroke-width:2px
+    class C,R client
+    class Q proxy
+    class H,A app
+    class D evidence
+```
+
+| **Hybrid key exchange** | **Certificate identity** | **Upstream proxy** | **Runtime evidence** |
+|:---:|:---:|:---:|:---:|
+| `X25519MLKEM768` | Classical and ML-DSA profiles via SNI | HTTP or verified TLS path | Handshake values from OpenSSL and QProtect logs |
+
+---
 
 ## Who should evaluate QProtect
 
