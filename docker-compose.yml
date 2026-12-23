@@ -1,0 +1,21 @@
+services:
+  qprotect:
+    build:
+      context: .
+    ports:
+      - "${QPROTECT_HTTP_PORT:-8080}:80"
+      - "${QPROTECT_HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./certs:/etc/qprotect/certs:ro
+    environment:
+      - QPROTECT_PQC_MODE=${QPROTECT_PQC_MODE:-off}
+      - QPROTECT_UPSTREAM_HOST=${QPROTECT_UPSTREAM_HOST:-demo-upstream}
+      - QPROTECT_UPSTREAM_PORT=${QPROTECT_UPSTREAM_PORT:-8080}
+    depends_on:
+      - demo-upstream
+
+  demo-upstream:
+    image: hashicorp/http-echo:1.0.0
+    command:
+      - "-text=QProtect upstream"
+      - "-listen=:8080"

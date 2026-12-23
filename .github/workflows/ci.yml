@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  hybrid-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download pinned sources
+        run: |
+          curl -fL --retry 3 \
+            "https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz" \
+            -o /tmp/openssl-3.5.9.tar.gz
+          curl -fL --retry 3 \
+            "https://openresty.org/download/openresty-1.27.1.2.tar.gz" \
+            -o /tmp/openresty-1.27.1.2.tar.gz
+
+      - name: Compute source checksums
+        run: |
+          echo "OPENSSL_SHA256=$(sha256sum /tmp/openssl-3.5.9.tar.gz | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          echo "OPENRESTY_SHA256=$(sha256sum /tmp/openresty-1.27.1.2.tar.gz | cut -d' ' -f1)" >> "$GITHUB_ENV"
+
+      - name: Run hybrid smoke test
+        run: ./tests/hybrid-smoke.sh
+
+      - name: Run full-PQC smoke test
+        run: ./tests/full-pqc-smoke.sh
+
+      - name: Run LoginApp proxy smoke test
+        env:
+          OPENSSL_SHA256: ${{ env.OPENSSL_SHA256 }}
+          OPENRESTY_SHA256: ${{ env.OPENRESTY_SHA256 }}
+        run: ./tests/login-app-smoke.sh

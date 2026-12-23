@@ -1,0 +1,74 @@
+worker_processes auto;
+
+error_log /opt/openresty/nginx/logs/error.log notice;
+pid /var/run/nginx.pid;
+
+events {
+    worker_connections 1024;
+}
+
+http {
+    include /opt/openresty/nginx/conf/mime.types;
+    default_type application/octet-stream;
+
+    upstream demo_upstream {
+        server {{QPROTECT_UPSTREAM_HOST}}:{{QPROTECT_UPSTREAM_PORT}};
+        keepalive 64;
+    }
+
+    log_format qprotect '$remote_addr - $remote_user [$time_local] '
+                        '"$request" $status $body_bytes_sent '
+                        '"$http_referer" "$http_user_agent" '
+                        'tls="$ssl_protocol" cipher="$ssl_cipher" curve="$ssl_curve" '
+                        'sni="$ssl_server_name" route="$server_name"';
+    access_log /opt/openresty/nginx/logs/access.log qprotect;
+
+    large_client_header_buffers 4 16k;
+
+    server {
+        listen 8443 ssl;
+        server_name _;
+
+        ssl_protocols TLSv1.3;
+        ssl_ecdh_curve X25519MLKEM768:prime256v1:secp384r1;
+        ssl_prefer_server_ciphers on;
+        ssl_conf_command Groups X25519MLKEM768;
+
+        ssl_certificate /etc/nginx/certs/public-ecdsa/tls.crt;
+        ssl_certificate_key /etc/nginx/certs/public-ecdsa/tls.key;
+
+        ssl_session_cache shared:SSL:50m;
+        ssl_session_timeout 1d;
+        ssl_session_tickets off;
+
+        location = /healthz {
+            access_log off;
+            default_type application/json;
+            return 200 '{"status":"ok"}';
+        }
+
+        location /resource {
+            proxy_http_version 1.1;
+            proxy_ssl_protocols TLSv1.3;
+            proxy_ssl_conf_command Groups X25519MLKEM768;
+            proxy_ssl_server_name on;
+            proxy_ssl_name {{QPROTECT_UPSTREAM_HOST}};
+            proxy_ssl_trusted_certificate /etc/nginx/certs/upstream-ca/tls.crt;
+            proxy_ssl_verify on;
+            proxy_ssl_verify_depth 2;
+            proxy_pass https://{{QPROTECT_UPSTREAM_HOST}}:{{QPROTECT_UPSTREAM_PORT}};
+        }
+
+        location / {
+            proxy_http_version 1.1;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_set_header X-QProtect-TLS-Protocol $ssl_protocol;
+            proxy_set_header X-QProtect-TLS-Cipher $ssl_cipher;
+            proxy_set_header X-QProtect-TLS-Curve $ssl_curve;
+            proxy_pass http://demo_upstream;
+        }
+    }
+}

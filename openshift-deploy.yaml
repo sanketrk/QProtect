@@ -1,0 +1,161 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qprotect
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: qprotect
+  template:
+    metadata:
+      labels:
+        app: qprotect
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: qprotect
+      containers:
+        - name: qprotect
+          image: registry.example.invalid/qprotect@sha256:CHANGE_ME
+          imagePullPolicy: Always
+          ports:
+            - name: https
+              containerPort: 8443
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            runAsNonRoot: true
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          volumeMounts:
+            - name: public-ecdsa
+              mountPath: /etc/nginx/certs/public-ecdsa
+              readOnly: true
+            - name: upstream-ca
+              mountPath: /etc/nginx/certs/upstream-ca
+              readOnly: true
+            - name: nginx-logs
+              mountPath: /opt/openresty/nginx/logs
+            - name: client-body-temp
+              mountPath: /opt/openresty/nginx/client_body_temp
+            - name: proxy-temp
+              mountPath: /opt/openresty/nginx/proxy_temp
+            - name: fastcgi-temp
+              mountPath: /opt/openresty/nginx/fastcgi_temp
+            - name: uwsgi-temp
+              mountPath: /opt/openresty/nginx/uwsgi_temp
+            - name: scgi-temp
+              mountPath: /opt/openresty/nginx/scgi_temp
+            - name: run
+              mountPath: /var/run
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            tcpSocket:
+              port: 8443
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 8443
+            initialDelaySeconds: 10
+            periodSeconds: 20
+      volumes:
+        - name: public-ecdsa
+          secret:
+            secretName: public-ecdsa
+        - name: upstream-ca
+          secret:
+            secretName: qprotect-upstream-ca
+        - name: nginx-logs
+          emptyDir: {}
+        - name: client-body-temp
+          emptyDir: {}
+        - name: proxy-temp
+          emptyDir: {}
+        - name: fastcgi-temp
+          emptyDir: {}
+        - name: uwsgi-temp
+          emptyDir: {}
+        - name: scgi-temp
+          emptyDir: {}
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: qprotect
+spec:
+  selector:
+    app: qprotect
+  ports:
+    - name: https
+      port: 443
+      protocol: TCP
+      targetPort: 8443
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: qprotect
+spec:
+  podSelector:
+    matchLabels:
+      app: qprotect
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector: {}
+      ports:
+        - protocol: TCP
+          port: 8443
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: qprotect
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: qprotect
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: qprotect
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: qprotect
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70

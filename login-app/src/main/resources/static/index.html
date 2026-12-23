@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QProtect LoginApp</title>
+  <style>
+    body { font-family: sans-serif; max-width: 760px; margin: 4rem auto; padding: 0 1rem; }
+    form { display: grid; gap: .75rem; max-width: 24rem; }
+    input, button { font: inherit; padding: .65rem; }
+    pre { background: #111; color: #ddd; padding: 1rem; overflow: auto; }
+  </style>
+</head>
+<body>
+  <h1>QProtect LoginApp</h1>
+  <p>Browser transport is terminated by QProtect. This page cannot reliably report the negotiated TLS KEX group.</p>
+  <form id="login" method="post" action="/api/login" enctype="application/x-www-form-urlencoded">
+    <label>Username <input name="username" value="demo" required></label>
+    <label>Password <input name="password" type="password" value="demo" required></label>
+    <button type="submit">Sign in</button>
+  </form>
+  <h2>Login result</h2>
+  <pre id="result">No request yet</pre>
+  <script src="/login.js"></script>
+</body>
+</html>

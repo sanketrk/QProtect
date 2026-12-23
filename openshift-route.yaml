@@ -1,0 +1,12 @@
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: qprotect
+spec:
+  to:
+    kind: Service
+    name: qprotect
+  port:
+    targetPort: https
+  tls:
+    termination: passthrough

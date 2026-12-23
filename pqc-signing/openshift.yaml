@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qprotect-pqc-signer
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: qprotect-pqc-signer
+  template:
+    metadata:
+      labels:
+        app: qprotect-pqc-signer
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: signer
+          # Replace with a pinned, approved signer image and vendor HSM/KMS
+          # adapter before production use.
+          image: qprotect-signer:CHANGE_ME
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: QPROTECT_SIGNING_PROVIDER
+              value: software
+          ports:
+            - containerPort: 9445
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: signing-keys
+              mountPath: /etc/qprotect/signing
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: signing-keys
+          secret:
+            secretName: qprotect-pqc-signing-test
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: qprotect-pqc-signer
+spec:
+  selector:
+    app: qprotect-pqc-signer
+  ports:
+    - name: http
+      port: 9445
+      targetPort: 9445

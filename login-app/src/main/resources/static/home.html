@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QProtect Demo Workspace</title>
+  <style>
+    :root { --navy:#071426; --cyan:#69e4ff; --blue:#315efb; --canvas:#f3f6fb; --ink:#14213a; --muted:#61708a; }
+    * { box-sizing:border-box; } body { margin:0; font-family:Inter,system-ui,sans-serif; background:var(--canvas); color:var(--ink); }
+    header { height:68px; background:var(--navy); color:white; display:flex; align-items:center; justify-content:space-between; padding:0 32px; }
+    .brand { font-weight:800; } .brand span { color:var(--cyan); } .status { color:#a8bed5; font-size:.82rem; }
+    main { max-width:1120px; margin:0 auto; padding:42px 24px; }
+    h1 { margin:.25rem 0; font-size:2.4rem; } .lede { color:var(--muted); }
+    .grid { display:grid; grid-template-columns:1.15fr .85fr; gap:18px; margin-top:24px; }
+    .card { background:white; border:1px solid #dde5ef; border-radius:16px; padding:22px; box-shadow:0 8px 30px #1a27400b; }
+    .card h2 { margin-top:0; font-size:1.1rem; } pre { margin:0; background:#0b1728; color:#d8e7f7; border-radius:10px; padding:16px; min-height:190px; overflow:auto; white-space:pre-wrap; }
+    .metrics { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; } .metric { background:#eef4ff; border-radius:12px; padding:14px; } .metric small { color:var(--muted); display:block; } .metric strong { display:block; margin-top:5px; color:#315efb; }
+    .actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:16px; } button { border:0; border-radius:9px; background:var(--blue); color:white; padding:.7rem 1rem; font-weight:700; cursor:pointer; } button.secondary { background:#edf2ff; color:#315efb; }
+    input { border:1px solid #d9e1ed; border-radius:8px; padding:.7rem; width:min(280px,100%); margin-top:12px; }
+    .warning { color:#7a5618; font-size:.78rem; }
+    @media(max-width:760px){ .grid{grid-template-columns:1fr}.metrics{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <header><div class="brand"><span>Q</span>Protect Demo Workspace</div><div class="status" id="runtimeStatus">Checking backend...</div></header>
+  <main>
+    <h1>Service workspace</h1>
+    <p class="lede">A simple demonstration that application and backend calls continue through the protected transport.</p>
+    <div class="metrics">
+      <div class="metric"><small>Backend</small><strong id="backendMetric">Checking</strong></div>
+      <div class="metric"><small>Session</small><strong id="sessionMetric">Checking</strong></div>
+      <div class="metric"><small>Protected route</small><strong>Available</strong></div>
+    </div>
+    <div class="grid">
+      <section class="card">
+        <h2>Backend service check</h2>
+        <p>Call demo application endpoints and inspect their responses.</p>
+        <div class="actions"><button id="health">Check health</button><button id="workload">Check workload API</button><button class="secondary" id="session">Inspect session</button></div>
+        <pre id="result">Choose an endpoint action.</pre>
+      </section>
+      <section class="card">
+        <h2>Echo service</h2>
+        <p>Send a short message through the login app backend.</p>
+        <input id="message" value="Backend services are reachable" aria-label="Message">
+        <div class="actions"><button id="echo">Send echo</button></div>
+        <pre id="echoResult">Waiting for a request.</pre>
+        <p class="warning">The session API exposes the demo HttpOnly cookie value for observability.</p>
+      </section>
+    </div>
+  </main>
+  <script src="/home.js"></script>
+</body>
+</html>

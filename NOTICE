@@ -1,0 +1,10 @@
+QProtect
+
+Copyright 2026 QProtect contributors
+
+This product includes software developed by the QProtect project.
+
+OpenResty and Nginx are third-party projects with their own licenses and
+notices. Container base images and upstream dependencies may have additional
+licenses and notices; consult the corresponding upstream distributions and
+generated software bills of materials.

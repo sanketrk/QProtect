@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Runtime Observation · QProtect</title><link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="/"><span class="brand-mark">QP</span><span>QProtect</span></a><nav class="nav-links"><a href="/topology.html">Topology</a><a href="/control.html">Control</a><a class="active" href="/observation.html">Observation</a></nav></header>
+  <main class="shell">
+    <div class="page-head"><div><div class="eyebrow">Observation</div><h1>Runtime activity</h1><p class="lede">Timestamped handshake observations collected from QProtect runtime logs.</p></div><div class="status-chip">Live · 5 second refresh</div></div>
+    <section class="summary-grid">
+      <div class="metric"><label>Latest protocol</label><strong id="protocol">Waiting</strong></div>
+      <div class="metric"><label>Latest exchange</label><strong id="exchange">Waiting</strong></div>
+      <div class="metric"><label>Observed records</label><strong id="count">0</strong></div>
+    </section>
+    <section class="table-wrap">
+      <table><thead><tr><th>Observed at</th><th>Request</th><th>Protocol / cipher</th><th>Exchange</th><th>SNI</th><th>Backend target</th><th>Backend status</th><th>Times (req/upstream)</th></tr></thead><tbody id="rows"><tr><td colspan="8">No observations yet.</td></tr></tbody></table>
+    </section>
+    <section class="panel" style="margin-top:20px">
+      <h2>Recent QProtect access logs</h2>
+      <p class="lede" style="font-size:.9rem">Raw records from the mounted Nginx access log.</p>
+      <pre id="rawLogs" style="margin:0;max-height:320px;overflow:auto;background:#071426;color:#dcecff;padding:16px;border-radius:12px;white-space:pre-wrap">Waiting for logs...</pre>
+    </section>
+  </main>
+  <script>
+    function friendlyCurve(curve){if(!curve||curve.includes('log not yet'))return'Not observed';if(curve.includes('11ec')||curve.toUpperCase().includes('X25519'))return'Hybrid X25519 + ML-KEM-768';return curve;}
+    async function refresh(){
+      const data=await (await fetch('/api/status', {cache:'no-store'})).json(); const observations=data.observations||[];
+      document.querySelector('#count').textContent=observations.length;
+      if(observations.length){document.querySelector('#protocol').textContent=observations.at(-1).protocol||'Unknown';document.querySelector('#exchange').textContent=friendlyCurve(observations.at(-1).curve);}
+      document.querySelector('#rows').innerHTML=observations.length?observations.slice(-10).reverse().map(x=>'<tr><td>'+ (x.timestamp||'Unknown')+'</td><td>'+ (x.request||'HTTP request')+'</td><td>'+ (x.protocol||'Unknown')+' / '+ (x.cipher||'—')+'</td><td>'+friendlyCurve(x.curve)+'</td><td>'+ (x.sni||'—')+'</td><td>'+ (x.upstream||'—')+'</td><td>'+ (x.upstream_status||'—')+'</td><td>'+ (x.request_time||'—')+' / '+ (x.upstream_time||'—')+'</td></tr>').join(''):'<tr><td colspan="8">Open the login app through QProtect, then refresh this page.</td></tr>';
+      document.querySelector('#rawLogs').textContent=(data.logLines||[]).length ? data.logLines.slice().reverse().join('\n') : 'No access-log records yet.';
+    }
+    refresh();setInterval(refresh,5000);
+  </script>
+</body>
+</html>

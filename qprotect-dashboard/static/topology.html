@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Topology · QProtect</title><link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="/"><span class="brand-mark">QP</span><span>QProtect</span></a><nav class="nav-links"><a class="active" href="/topology.html">Topology</a><a href="/control.html">Control</a><a href="/observation.html">Observation</a></nav></header>
+  <main class="shell">
+    <div class="page-head"><div><div class="eyebrow">System map</div><h1>Traffic topology</h1><p class="lede">A live visual map of the transport path from client to protected application.</p></div><div class="status-chip">Local demo topology</div></div>
+    <section class="topology" aria-label="QProtect request topology">
+      <div class="flow-arrow">→</div><div class="flow-arrow right">→</div>
+      <article class="flow-node">
+        <div class="node-icon">C</div><div class="node-kicker">Entry point</div>
+        <div class="node-title">PQC-capable client</div><div class="node-detail">TLS 1.3<br>Hybrid / identity probe</div>
+      </article>
+      <article class="flow-node qprotect">
+        <div class="node-icon">QP</div><div class="node-kicker">Protection plane</div>
+        <div class="node-title">QProtect proxy</div><div class="node-detail">TLS termination · SNI routing<br><span id="policy">Hybrid protection</span></div>
+      </article>
+      <article class="flow-node">
+        <div class="node-icon">L</div><div class="node-kicker">Application</div>
+        <div class="node-title">Login application</div><div class="node-detail">Java 25 / Spring Boot<br>HTTP upstream :8080</div>
+      </article>
+    </section>
+    <div class="topology-status"><span>Identity: classical · ML-DSA-44 · ML-DSA-65</span><span>Key exchange: X25519MLKEM768</span><span id="latest">Latest observation: waiting</span></div>
+  </main>
+  <script>
+    async function refresh(){
+      const data=await (await fetch('/api/status')).json();
+      const names={'pqc-hybrid':'Hybrid protection','pqc-only':'PQC-only','classical':'Classical fallback'};
+      document.querySelector('#policy').textContent=names[data.policy]||data.policy;
+      const observations=data.observations||[];
+      document.querySelector('#latest').textContent=observations.length?'Latest observation: '+(observations.at(-1).timestamp||'time unavailable'):'Latest observation: waiting';
+    }
+    refresh();setInterval(refresh,5000);
+  </script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connection Control · QProtect</title><link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="/"><span class="brand-mark">QP</span><span>QProtect</span></a><nav class="nav-links"><a href="/topology.html">Topology</a><a class="active" href="/control.html">Control</a><a href="/observation.html">Observation</a></nav></header>
+  <main class="shell">
+    <div class="page-head"><div><div class="eyebrow">Control</div><h1>Connection protection</h1><p class="lede">Choose which key exchanges new connections may use.</p></div><div class="status-chip" id="chip">Checking current mode</div></div>
+    <section class="option-grid">
+      <article class="option" data-policy="pqc-hybrid"><div class="selected-label"></div><h2>Hybrid protection</h2><p><strong>Recommended.</strong> Combines post-quantum X25519MLKEM768 with classical exchanges for broad compatibility.</p><button class="button">Use hybrid</button></article>
+      <article class="option" data-policy="pqc-only"><div class="selected-label"></div><h2>PQC-only</h2><p>Allows only X25519MLKEM768. Some older clients and tools may not connect.</p><button class="button">Use PQC-only</button></article>
+      <article class="option" data-policy="classical"><div class="selected-label"></div><h2>Classical fallback</h2><p>Uses established classical exchanges for compatibility and controlled fallback testing.</p><button class="button">Use classical</button></article>
+    </section>
+    <div class="notice" id="status" role="status">Checking current selection...</div>
+  </main>
+  <script>
+    async function refresh() {
+      const data=await (await fetch('/api/status')).json();
+      document.querySelectorAll('.option').forEach(el=>{
+        const selected=el.dataset.policy===data.policy; el.classList.toggle('selected',selected);
+        el.querySelector('.selected-label').textContent=selected?'Currently selected':'';
+      });
+      const names={'pqc-hybrid':'Hybrid protection','pqc-only':'PQC-only','classical':'Classical fallback'};
+      document.querySelector('#chip').textContent=names[data.policy]||'Unknown';
+      document.querySelector('#status').textContent='Current mode: '+(names[data.policy]||'Unknown')+'.';
+    }
+    document.querySelectorAll('.option button').forEach(button=>button.addEventListener('click',async event=>{
+      const policy=event.target.closest('.option').dataset.policy; document.querySelector('#status').textContent='Applying selected mode…';
+      const response=await fetch('/api/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({policy})});
+      if(!response.ok){document.querySelector('#status').textContent='The change could not be applied.';return;}
+      await refresh(); document.querySelector('#status').textContent='Applied. New connections will use the selected mode; existing connections may remain established.';
+    }));
+    refresh();
+  </script>
+</body>
+</html>
