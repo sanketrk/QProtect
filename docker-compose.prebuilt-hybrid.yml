@@ -1,23 +1,46 @@
 services:
   qprotect:
-    image: ghcr.io/sanketrk/qprotect-hybrid:main
+    image: ${QPROTECT_IMAGE:-ghcr.io/sanketrk/qprotect-hybrid:main}
     ports:
       - "9448:8443"
     volumes:
       - ./prebuilt-certs/public-ecdsa:/etc/nginx/certs/public-ecdsa:ro
       - ./prebuilt-certs/upstream-ca:/etc/nginx/certs/upstream-ca:ro
+      - ./session-signing-keys:/etc/qprotect/session:ro
     environment:
       QPROTECT_UPSTREAM_HOST: login-app
       QPROTECT_UPSTREAM_PORT: 8080
-      QPROTECT_SESSION_JWS_HMAC_KEY: ${QPROTECT_SESSION_JWS_HMAC_KEY:?set a base64-encoded 32-byte HMAC secret}
+      QPROTECT_SESSION_JWS_ALGORITHM: ${QPROTECT_SESSION_JWS_ALGORITHM:-HS256}
+      QPROTECT_SESSION_JWS_HMAC_KEY: ${QPROTECT_SESSION_JWS_HMAC_KEY:-}
+      QPROTECT_SESSION_JWS_KEY_ID: ${QPROTECT_SESSION_JWS_KEY_ID:-login-session-1}
+      QPROTECT_SESSION_JWS_PUBLIC_KEY: /etc/qprotect/session/${QPROTECT_SESSION_JWS_KEY_ID:-login-session-1}/ml_dsa_87.pub
     depends_on:
       - login-app
+      - qprotect-pqc-signer
+
+  qprotect-pqc-signer:
+    build:
+      context: ./pqc-signing
+      args:
+        QPROTECT_RUNTIME_IMAGE: ${QPROTECT_RUNTIME_IMAGE:-ghcr.io/sanketrk/qprotect-hybrid:main}
+    image: qprotect-pqc-signer:local
+    environment:
+      QPROTECT_SIGNING_KEYS: /etc/qprotect/signing
+    volumes:
+      - ./session-signing-keys:/etc/qprotect/signing:ro
+    expose:
+      - "9445"
 
   login-app:
-    image: ghcr.io/sanketrk/qprotect-login-app:main
+    image: ${LOGIN_APP_IMAGE:-ghcr.io/sanketrk/qprotect-login-app:main}
     environment:
       DEMO_USERNAME: demo
       DEMO_PASSWORD_BCRYPT: '$2a$10$C9jiAG3GNjX4bdfVFyphLeY1nCisC08rUvDiQOGCNMLWopgckP5q6'
-      QPROTECT_SESSION_JWS_HMAC_KEY: ${QPROTECT_SESSION_JWS_HMAC_KEY:?set a base64-encoded 32-byte HMAC secret}
+      QPROTECT_SESSION_JWS_ALGORITHM: ${QPROTECT_SESSION_JWS_ALGORITHM:-HS256}
+      QPROTECT_SESSION_JWS_HMAC_KEY: ${QPROTECT_SESSION_JWS_HMAC_KEY:-}
+      QPROTECT_SESSION_JWS_KEY_ID: ${QPROTECT_SESSION_JWS_KEY_ID:-login-session-1}
+      QPROTECT_SESSION_SIGNER_URL: http://qprotect-pqc-signer:9445
+    depends_on:
+      - qprotect-pqc-signer
     expose:
       - "8080"

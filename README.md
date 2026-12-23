@@ -77,7 +77,7 @@ flowchart LR
 | TLS 1.3 listener; TLS 1.2 rejected | Runtime smoke-tested |
 | Hybrid `X25519MLKEM768` key exchange, inbound and outbound | Runtime smoke-tested |
 | Classical, ML-DSA-44, and ML-DSA-65 certificate generation and hostname routing | Runtime smoke-tested |
-| ML-DSA-44/65 software signing utility | Sign/verify smoke-tested |
+| ML-DSA-44/65/87 software signing utility | Sign/verify utility; ML-DSA-87 session JWS option |
 | OpenShift restricted-v2 arbitrary UID | CRC/OpenShift Local runtime-tested |
 | Passthrough Route and hybrid proxy request | CRC/OpenShift Local runtime-tested |
 
@@ -137,7 +137,7 @@ Create the `qprotect-dashboard-auth` Secret before deploying the dashboard. The 
 <details>
 <summary><strong>Run the LoginApp demo</strong></summary>
 
-The Spring Boot LoginApp demonstrates request forwarding and cookie handling through QProtect. After a successful login, LoginApp issues a short-lived `HttpOnly`, `Secure`, `SameSite=Strict` HS256 JWS session cookie. QProtect verifies its signature and expiry before forwarding any request that carries it; invalid or expired cookies receive `401`. LoginApp validates the cookie again when serving the session endpoint. Set the same base64-encoded HMAC key of at least 32 bytes as `QPROTECT_SESSION_JWS_HMAC_KEY` in both services (the Compose example requires this value).
+The Spring Boot LoginApp demonstrates request forwarding and cookie handling through QProtect. After login it issues a short-lived `HttpOnly`, `Secure`, `SameSite=Strict` JWS split into 3,000-character cookies. QProtect reassembles the chunks, verifies signature and expiry, then forwards requests; invalid or incomplete sessions receive `401`. Select `HS256` (default) or `ML-DSA-87` with `QPROTECT_SESSION_JWS_ALGORITHM`. HS256 uses the same base64-encoded HMAC key in LoginApp and QProtect. ML-DSA-87 uses the local PQC signer for private-key operations and a public key in QProtect. See the [LoginApp session configuration](login-app/README.md).
 
 ```sh
 docker build -t qprotect-login-app ./login-app

@@ -2,17 +2,38 @@
 
 Browser-facing test application for QProtect.
 
-The demo login uses environment-provided credentials and a short-lived,
-HS256-signed JWS session cookie. QProtect validates the JWS signature and
-expiration before forwarding requests that carry the cookie. LoginApp also
-validates the cookie when it handles `/api/session`. QProtect and LoginApp
-must receive the same base64-encoded HMAC key:
+The demo login issues a short-lived JWS in `HttpOnly`, `Secure`, `SameSite=Strict`
+cookies. Tokens are split into 3,000-character chunks (`QPROTECT_SESSION_0`,
+`QPROTECT_SESSION_1`, and so on); QProtect requires contiguous, unique chunks,
+reassembles the token, verifies it, and only then forwards the request. LoginApp
+also reassembles and validates it for `/api/session`.
+
+Choose the algorithm with `QPROTECT_SESSION_JWS_ALGORITHM`:
 
 ```sh
 export DEMO_USERNAME='demo'
 export DEMO_PASSWORD_BCRYPT='<bcrypt hash>'
-export QPROTECT_SESSION_JWS_HMAC_KEY='<base64-encoded secret of at least 32 bytes>'
+export QPROTECT_SESSION_JWS_ALGORITHM='HS256' # or ML-DSA-87
 ```
+
+For `HS256`, set the same base64-encoded secret of at least 32 bytes as
+`QPROTECT_SESSION_JWS_HMAC_KEY` in LoginApp and QProtect. For `ML-DSA-87`,
+LoginApp calls the internal signer at `QPROTECT_SESSION_SIGNER_URL`; set the
+same `QPROTECT_SESSION_JWS_KEY_ID` in LoginApp and QProtect, mount the private
+key only in the signer, and mount its matching public key in QProtect. Generate
+local test keys with `scripts/session-signing-key-bootstrap.sh` after building
+`qprotect:hybrid`. The Compose demo includes the signer service.
+
+For a local HMAC run, generate and export one shared key before starting both
+services:
+
+```sh
+export QPROTECT_SESSION_JWS_HMAC_KEY="$(openssl rand -base64 32 | tr -d '\n')"
+docker compose -f docker-compose.prebuilt-hybrid.yml up -d --build
+```
+
+For the ML-DSA-87 option, set `QPROTECT_SESSION_JWS_ALGORITHM=ML-DSA-87`, run
+`scripts/session-signing-key-bootstrap.sh`, then start the same Compose stack.
 
 The session cookie is `HttpOnly`, `Secure`, and `SameSite=Strict`. This is a
 local demonstration, not a bank-production authentication system.
