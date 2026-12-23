@@ -1,6 +1,6 @@
-# QProtect PQC signing service
+# QProtect PQC signing utility
 
-This sidecar provides an initial ML-DSA-44/65 signing and verification boundary
+This signing utility provides an initial ML-DSA-44/65 signing and verification boundary
 for software-key test deployments. It is not HSM/KMS production integration.
 
 ## API
@@ -35,7 +35,7 @@ filesystem/OpenSSL signing with approved vendor/HSM/KMS APIs. Required controls
 include non-exportable keys, audit, dual control, key rotation, algorithm
 allow-listing, and verification policy.
 
-The sidecar fail-closes on `QPROTECT_SIGNING_PROVIDER` values other than
+The signing utility fail-closes on `QPROTECT_SIGNING_PROVIDER` values other than
 `software`. Any HSM/KMS deployment must implement and test vendor/provider
 support before changing that boundary; "provider configured" is not an
 integration.

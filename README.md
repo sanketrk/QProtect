@@ -42,7 +42,7 @@ In the pinned test runtime, QProtect can:
 - proxy a successful request to an upstream;
 - run as an arbitrary UID under OpenShift `restricted-v2`;
 - provide health and container-health behavior;
-- exercise a software-provider ML-DSA signing sidecar.
+- exercise a software-provider ML-DSA signing utility.
 
 These outcomes are useful for:
 
@@ -91,7 +91,7 @@ Evidence below is specific to the pinned test runtime and platform.
 | Inbound/outbound `X25519MLKEM768` | Runtime smoke-tested |
 | ML-DSA-44/65 certificate generation | Runtime smoke-tested |
 | SNI routing for classical, ML-DSA-44, and ML-DSA-65 | Runtime smoke-tested |
-| ML-DSA-44/65 software signing sidecar | Sign/verify smoke-tested |
+| ML-DSA-44/65 software signing utility | Sign/verify smoke-tested |
 | OpenShift restricted-v2 arbitrary UID | CRC/OpenShift Local runtime-tested |
 | Passthrough Route and hybrid proxy path | CRC/OpenShift Local runtime-tested |
 
