@@ -27,3 +27,6 @@ full-pqc-login-certs/
 
 # Agent modernization session artifacts
 .github/modernize/
+
+# Local Medium article draft; keep the draft out of repository history
+MEDIUM_POST_DRAFT.md
