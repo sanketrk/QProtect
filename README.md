@@ -2,7 +2,7 @@
 
 <h1>QProtect</h1>
 
-<h3>A post-quantum security layer for your existing applications.</h3>
+<h3>A reverse proxy that adds post-quantum security to existing applications.</h3>
 
 <p><strong>Bring hybrid post-quantum encryption and quantum-resistant server identities<br>in front of existing applications.</strong></p>
 
