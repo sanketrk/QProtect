@@ -8,6 +8,17 @@
   <header class="topbar"><a class="brand" href="/"><span class="brand-mark">QP</span><span>QProtect</span></a><nav class="nav-links"><a href="/topology.html">Topology</a><a href="/control.html">Control</a><a class="active" href="/observation.html">Observation</a></nav></header>
   <main class="shell">
     <div class="page-head"><div><div class="eyebrow">Observation</div><h1>Runtime activity</h1><p class="lede">Timestamped handshake observations collected from QProtect runtime logs.</p></div><div class="status-chip">Live · 5 second refresh</div></div>
+    <section class="panel" style="margin-bottom:20px">
+      <h2>Run handshake probe</h2>
+      <p class="lede" style="font-size:.9rem">Runs the PQC-capable OpenSSL client inside the dashboard and extracts handshake stages, certificate identity, TLS suite, and negotiated key-exchange group. The raw <code>-msg</code> transcript is filtered to the relevant stages; it is not a packet capture or proof of every cryptographic internal step.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="button" data-probe="classical">Probe classical</button>
+        <button class="button" data-probe="mldsa44">Probe ML-DSA-44</button>
+        <button class="button" data-probe="mldsa65">Probe ML-DSA-65</button>
+      </div>
+      <div id="probeStatus" class="notice">No probe run yet.</div>
+      <pre id="probeLog" style="max-height:320px;overflow:auto;background:#071426;color:#dcecff;padding:16px;border-radius:12px;white-space:pre-wrap">Full probe output will appear here.</pre>
+    </section>
     <section class="summary-grid">
       <div class="metric"><label>Latest protocol</label><strong id="protocol">Waiting</strong></div>
       <div class="metric"><label>Latest exchange</label><strong id="exchange">Waiting</strong></div>
@@ -23,6 +34,14 @@
     </section>
   </main>
   <script>
+    document.querySelectorAll('[data-probe]').forEach(button=>button.addEventListener('click',async()=>{
+      document.querySelector('#probeStatus').textContent='Running probe...';
+      document.querySelector('#probeLog').textContent='Running PQC-capable OpenSSL client...';
+      const response=await fetch('/api/probe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profile:button.dataset.probe})});
+      const data=await response.json();
+      document.querySelector('#probeStatus').textContent=(data.label||button.dataset.probe)+': '+(data.status||'unknown')+' — '+(data.summary||data.error||'');
+      document.querySelector('#probeLog').textContent=data.log||JSON.stringify(data,null,2);
+    }));
     function friendlyCurve(curve){if(!curve||curve.includes('log not yet'))return'Not observed';if(curve.includes('11ec')||curve.toUpperCase().includes('X25519'))return'Hybrid X25519 + ML-KEM-768';return curve;}
     async function refresh(){
       const data=await (await fetch('/api/status', {cache:'no-store'})).json(); const observations=data.observations||[];

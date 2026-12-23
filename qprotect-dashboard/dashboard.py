@@ -4,6 +4,7 @@ import re
 import ssl
 import time
 import secrets
+import subprocess
 import urllib.request
 import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -179,10 +180,52 @@ def apply_policy(policy):
 
 def run_probe(profile):
     if LOCAL_MODE:
+        if profile not in PROBE_PROFILES:
+            raise ValueError("Unsupported probe profile")
+        sni, label = PROBE_PROFILES[profile]
+        openssl = "/opt/openssl-3.5.9/bin/openssl"
+        if not os.path.exists(openssl):
+            return {
+                "profile": profile,
+                "label": label,
+                "status": "unavailable",
+                "summary": "The dashboard container is not yet configured with the PQC-capable OpenSSL probe.",
+            }
+        env = os.environ.copy()
+        env.update({
+            "OPENSSL_CONF": "/opt/openssl-3.5.9/ssl/openssl.cnf",
+            "OPENSSL_MODULES": "/opt/openssl-3.5.9/lib64/ossl-modules",
+            "LD_LIBRARY_PATH": "/opt/openssl-3.5.9/lib64",
+        })
+        command = [
+            openssl, "s_client", "-brief", "-msg",
+            "-connect", f"{os.environ.get('QPROTECT_PROBE_HOST', 'qprotect-full-pqc-login-proxy')}:8443",
+            "-servername", sni, "-tls1_3", "-groups", "X25519MLKEM768",
+        ]
+        try:
+            completed = subprocess.run(command, input="", text=True, capture_output=True, timeout=20, env=env)
+            log = (completed.stdout + "\n" + completed.stderr).strip()
+        except Exception as error:
+            log = str(error)
+        succeeded = "CONNECTION ESTABLISHED" in log and "Negotiated TLS1.3 group: X25519MLKEM768" in log
+        signature = next((text for text in ("mldsa44", "mldsa65", "ecdsa_secp384r1_sha384")
+                          if text.lower() in log.lower()), "not identified")
         return {
             "profile": profile,
-            "status": "local-demo",
-            "summary": "OpenShift probe execution is unavailable in local Docker mode.",
+            "label": label,
+            "status": "success" if succeeded else "failed",
+            "summary": "TLS 1.3 connection established with hybrid X25519MLKEM768 key exchange."
+                      if succeeded else "The probe did not establish the expected connection.",
+            "identity": signature,
+            "log": "\n".join(
+                line for line in log.splitlines()
+                if any(marker in line for marker in (
+                    "Handshake", "Certificate chain", "CONNECTION ESTABLISHED",
+                    "Protocol version", "Ciphersuite", "Peer certificate",
+                    "Signature type", "Negotiated TLS1.3 group",
+                    "Verification error", "DONE"
+                ))
+            ) or log[-12000:],
         }
     if profile not in PROBE_PROFILES:
         raise ValueError("Unsupported probe profile")
@@ -191,7 +234,7 @@ def run_probe(profile):
     command = (
         "env OPENSSL_CONF=/opt/openssl-3.5.9/ssl/openssl.cnf "
         "LD_LIBRARY_PATH=/opt/openssl-3.5.9/lib64 "
-        "/opt/openssl-3.5.9/bin/openssl s_client -brief "
+        "/opt/openssl-3.5.9/bin/openssl s_client -brief -msg "
         f"-connect {PROBE_SERVICE}:{8443 if False else '8443'} "
         f"-servername {sni} -tls1_3 -groups X25519MLKEM768 </dev/null"
     )
@@ -249,7 +292,15 @@ def run_probe(profile):
         "summary": "TLS 1.3 connection established with hybrid X25519MLKEM768 key exchange."
                   if succeeded else "The probe did not establish the expected connection.",
         "identity": signature,
-        "log": log[-6000:],
+        "log": "\n".join(
+            line for line in log.splitlines()
+            if any(marker in line for marker in (
+                "Handshake", "Certificate chain", "CONNECTION ESTABLISHED",
+                "Protocol version", "Ciphersuite", "Peer certificate",
+                "Signature type", "Negotiated TLS1.3 group",
+                "Verification error", "DONE"
+            ))
+        ) or log[-12000:],
     }
 
 class Handler(BaseHTTPRequestHandler):
