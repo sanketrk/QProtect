@@ -6,7 +6,7 @@
 
 <p><strong>Bring hybrid post-quantum encryption and quantum-resistant server identities<br>in front of existing applications.</strong></p>
 
-<p><a href="HOW_IT_WORKS.md"><strong>Explore how QProtect works →</strong></a> &nbsp;·&nbsp; <a href="DEPLOYMENT.md">Choose a deployment path</a> &nbsp;·&nbsp; <a href="#runtime-evidence">See runtime evidence</a></p>
+<p><a href="HOW_IT_WORKS.md"><strong>Explore how QProtect works →</strong></a> &nbsp;·&nbsp; <a href="#probe-and-observation">See the probe and observation screens</a> &nbsp;·&nbsp; <a href="DEPLOYMENT.md">Choose a deployment path</a></p>
 
 </div>
 
@@ -19,6 +19,15 @@
 <td align="center"><img src="docs/assets/icon-observation.svg" width="36" height="36" alt=""><br><strong>See what happened</strong><br>Review probe results and observed request records</td>
 </tr>
 </table>
+
+<a id="probe-and-observation"></a>
+## Probe and observation
+
+The probe checks a TLS handshake. The observation view shows connection details recorded by QProtect.
+
+<p><strong>Handshake probe</strong><br><a href="docs/assets/screenshots/handshake-probe.png"><img src="docs/assets/screenshots/handshake-probe.png" alt="QProtect dashboard showing an ML-DSA-44 TLS 1.3 probe result, hybrid X25519 and ML-KEM-768 key exchange, and the self-signed test certificate notice" width="100%"></a><br><sub>ML-DSA-44 test identity. The certificate shown is self-signed.</sub></p>
+
+<p><strong>Runtime observation</strong><br><a href="docs/assets/screenshots/runtime-observation.png"><img src="docs/assets/screenshots/runtime-observation.png" alt="QProtect dashboard showing recent requests with TLS 1.3, cipher, hybrid X25519 and ML-KEM-768 key exchange, and site name" width="100%"></a><br><sub>Recent requests with negotiated TLS details and requested site name.</sub></p>
 
 <details>
 <summary><strong>What do TLS, SNI, and PQC mean?</strong></summary>
