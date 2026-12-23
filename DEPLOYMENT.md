@@ -5,6 +5,13 @@ supported, production-ready enterprise image. A prebuilt image is available
 only after the repository/container publishing workflow has run successfully;
 use it only if you trust the provenance, digest, and QProtect release process.
 
+At present, GitHub Actions publishing attempts are blocked by the account
+billing/runner status ("account is locked due to a billing issue"), so this
+repository does not have verified upstream prebuilt GHCR images to recommend.
+Forks or enterprises that need prebuilt images should run the workflow from
+their own funded/available Actions account and/or publish through a controlled
+enterprise registry.
+
 For enterprise use, fork/copy the repository and have your release system build,
 scan, sign, and promote images into a registry you control. Validate
 certificates, key custody, browser support, PQC runtime support, and
@@ -71,9 +78,10 @@ For this upstream repository owner, those names would start with
 Packages settings and the workflow result; inspect/pull only after confirming
 the package exists and the digest/signature/provenance meets policy.
 
-As of repository publication, no image is guaranteed to be present until the
-publishing workflow has run successfully. `docker pull ghcr.io/sanketrk/...`
-cannot establish provenance or availability by itself.
+As of repository publication, no upstream image should be assumed present until
+the publishing workflow has run successfully and the package/digest has been
+verified. `docker pull ghcr.io/sanketrk/...` cannot establish provenance or
+availability by itself.
 
 To download a successfully published package:
 
