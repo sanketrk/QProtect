@@ -15,4 +15,6 @@ COPY --from=builder /qprotect-signer /usr/local/bin/qprotect-signer
 RUN mkdir -p /etc/qprotect/signing /tmp && chown -R 1001:0 /etc/qprotect/signing /tmp && chmod -R g=u /etc/qprotect/signing /tmp
 USER 1001
 EXPOSE 9445
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:9445/healthz || exit 1
 CMD ["/usr/local/bin/qprotect-signer"]
