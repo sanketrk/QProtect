@@ -30,13 +30,10 @@ LOGGER = logging.getLogger("qprotect-dashboard")
 DASHBOARD_TLS_CERT = os.environ.get("DASHBOARD_TLS_CERT_FILE", "")
 DASHBOARD_TLS_KEY = os.environ.get("DASHBOARD_TLS_KEY_FILE", "")
 PROBE_CA_FILE = os.environ.get("QPROTECT_PROBE_CA_FILE", "")
-PROBE_LOCK = threading.Lock()
-PROBE_TIMES = {}
-PROBE_SLOTS = threading.BoundedSemaphore(3)
 PROBE_PROFILES = {
-    "classical": ("classical.example.invalid", "ECDSA P-384 / classical"),
-    "mldsa44": ("mldsa44.example.internal", "ML-DSA-44"),
-    "mldsa65": ("mldsa65.example.internal", "ML-DSA-65"),
+    "classical": ("classical.example.invalid", "classical.example.invalid", "ECDSA P-384 / classical"),
+    "mldsa44": ("mldsa44.example.internal", "mldsa44.example.invalid", "ML-DSA-44"),
+    "mldsa65": ("mldsa65.example.internal", "mldsa65.example.invalid", "ML-DSA-65"),
 }
 DASHBOARD_USERNAME = os.environ.get("DASHBOARD_USERNAME", "")
 DASHBOARD_PASSWORD = os.environ.get("DASHBOARD_PASSWORD", "")
@@ -169,11 +166,7 @@ def apply_policy(policy):
         return status()
     raise PermissionError("OpenShift policy changes must be applied through the deployment workflow")
 
-class ProbeRateLimited(Exception):
-    pass
-
-
-def run_probe(profile, client_ip):
+def run_probe(profile):
     if profile not in PROBE_PROFILES:
         raise ValueError("Unsupported probe profile")
     if not re.fullmatch(r"[A-Za-z0-9.-]+", PROBE_SERVICE):
@@ -184,25 +177,9 @@ def run_probe(profile, client_ip):
         raise RuntimeError("QPROTECT_PROBE_PORT must be a valid TCP port") from error
     if not 1 <= port <= 65535:
         raise RuntimeError("QPROTECT_PROBE_PORT must be a valid TCP port")
-    sni, label = PROBE_PROFILES[profile]
-    now = time.monotonic()
-    with PROBE_LOCK:
-        is_new_client = client_ip not in PROBE_TIMES
-        previous = PROBE_TIMES.get(client_ip, 0)
-        if now - previous < 15:
-            raise ProbeRateLimited()
-        if len(PROBE_TIMES) >= 1024:
-            for address, timestamp in list(PROBE_TIMES.items()):
-                if now - timestamp > 60:
-                    PROBE_TIMES.pop(address, None)
-        if is_new_client and len(PROBE_TIMES) >= 1024:
-            raise ProbeRateLimited()
-        PROBE_TIMES[client_ip] = now
-    if not PROBE_SLOTS.acquire(blocking=False):
-        raise ProbeRateLimited()
+    sni, certificate_name, label = PROBE_PROFILES[profile]
     openssl = "/opt/openssl-3.5.9/bin/openssl"
     if not os.path.exists(openssl):
-        PROBE_SLOTS.release()
         return {"profile": profile, "label": label, "status": "unavailable",
                 "summary": "The dashboard image does not contain the PQC-capable OpenSSL probe."}
     env = os.environ.copy()
@@ -214,7 +191,7 @@ def run_probe(profile, client_ip):
     command = [
         openssl, "s_client", "-brief", "-msg", "-connect", f"{PROBE_SERVICE}:{port}",
         "-servername", sni, "-tls1_3", "-groups", "X25519MLKEM768",
-        "-verify_return_error", "-verify", "5", "-verify_hostname", sni,
+        "-verify_return_error", "-verify", "5", "-verify_hostname", certificate_name,
         "-CAfile", PROBE_CA_FILE,
     ]
     return_code = -1
@@ -233,8 +210,6 @@ def run_probe(profile, client_ip):
     except Exception as error:
         LOGGER.exception("TLS probe failed")
         log = type(error).__name__
-    finally:
-        PROBE_SLOTS.release()
     succeeded = (return_code == 0 and "Verification: OK" in log
                  and "CONNECTION ESTABLISHED" in log
                  and "Negotiated TLS1.3 group: X25519MLKEM768" in log)
@@ -383,9 +358,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/probe":
             try:
                 body = self.read_json_body()
-                self.send_json(200, run_probe(body.get("profile"), self.client_address[0]))
-            except ProbeRateLimited:
-                self.send_json(429, {"error": "probe rate limit reached"})
+                self.send_json(200, run_probe(body.get("profile")))
             except ValueError:
                 self.send_json(400, {"error": "invalid probe request"})
             except Exception:
