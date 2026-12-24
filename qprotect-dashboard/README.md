@@ -29,22 +29,25 @@ POST requests must also include a same-origin `Origin` header. Create the
 namespace Secret before applying the Kustomize base; use a unique password and
 store the Secret through your cluster's normal secret-management process.
 
-The Route uses edge TLS, so credentials travel to the cluster over HTTPS. Do
-not expose the Service directly outside the cluster. The dashboard Service
-Account may create probe Jobs in its namespace; those Jobs use the configured
-`QPROTECT_PROBE_IMAGE` image (default `registry.example.invalid/...` must be
-replaced with a reachable image).
+The Route uses re-encrypt TLS, so credentials travel over HTTPS from the
+browser through the router to the dashboard pod. Create the
+`qprotect-dashboard-tls` Secret with `tls.crt` and `tls.key`, then set the
+Route's `destinationCACertificate` to the issuing CA bundle. Do not expose the
+Service directly outside the cluster. TLS probes run from the dashboard pod;
+the Service Account no longer creates probe Jobs.
 
 ## Deployment
 
 Build and push the dashboard image, then replace
-`registry.example.invalid/qprotect-dashboard:CHANGE_ME` in
+`registry.example.invalid/qprotect-dashboard@sha256:CHANGE_ME` in
 `deploy/openshift/qprotect-dashboard.yaml` and apply the Kustomize base:
 
 ```sh
 kubectl create secret generic qprotect-dashboard-auth \
   --from-literal=username='operator' \
   --from-literal=password='<choose-a-unique-password>'
+kubectl create secret tls qprotect-dashboard-tls \
+  --cert=dashboard-tls.crt --key=dashboard-tls.key
 kubectl apply -k deploy/openshift
 ```
 
@@ -53,5 +56,5 @@ The Kustomize base generates `qprotect-dashboard-config` from
 into the full-PQC image. The NGINX deployment also needs the
 `qprotect-internal-ca` Secret containing `ca.crt` for verified upstream TLS.
 
-The dashboard is exposed as a ClusterIP Service and an OpenShift edge Route.
-The route is protected by the dashboard's required Basic credentials.
+The dashboard is exposed as a ClusterIP Service and an OpenShift re-encrypt
+Route. The route is protected by the dashboard's required Basic credentials.

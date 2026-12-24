@@ -16,17 +16,18 @@ services:
 
   login-app:
     image: ${LOGIN_APP_IMAGE:-qprotect-login-app:latest}
+    user: "${QPROTECT_LOCAL_UID:-1001}:${QPROTECT_LOCAL_GID:-1001}"
     environment:
-      DEMO_USERNAME: demo
-      DEMO_PASSWORD_BCRYPT: '$2a$10$C9jiAG3GNjX4bdfVFyphLeY1nCisC08rUvDiQOGCNMLWopgckP5q6'
-      QPROTECT_SESSION_JWS_KEY_ID: ${QPROTECT_SESSION_JWS_KEY_ID:-login-session-1}
+      DEMO_USERNAME: ${DEMO_USERNAME:?export DEMO_USERNAME with a non-default value}
+      DEMO_PASSWORD_BCRYPT: ${DEMO_PASSWORD_BCRYPT:?export DEMO_PASSWORD_BCRYPT with a bcrypt hash}
+      QPROTECT_SESSION_JWS_KEY_ID: ${QPROTECT_SESSION_JWS_KEY_ID:-login-session-65}
       QPROTECT_SIGNING_KEYS: /etc/qprotect/signing
       SERVER_PORT: 8443
       SERVER_SSL_ENABLED: "true"
       SERVER_SSL_KEY_STORE: file:/etc/qprotect/tls/tls.p12
       SERVER_SSL_KEY_STORE_TYPE: PKCS12
-      SERVER_SSL_KEY_STORE_PASSWORD: ${QPROTECT_LOCAL_TLS_PASSWORD:-qprotect-local-dev}
-      JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/etc/qprotect/ca/truststore.p12 -Djavax.net.ssl.trustStorePassword=${QPROTECT_LOCAL_TLS_PASSWORD:-qprotect-local-dev}
+      SERVER_SSL_KEY_STORE_PASSWORD: ${QPROTECT_LOCAL_TLS_PASSWORD:?set QPROTECT_LOCAL_TLS_PASSWORD}
+      JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/etc/qprotect/ca/truststore.p12 -Djavax.net.ssl.trustStorePassword=${QPROTECT_LOCAL_TLS_PASSWORD:?set QPROTECT_LOCAL_TLS_PASSWORD}
     volumes:
       - ../../internal-tls/login-app:/etc/qprotect/tls:ro
       - ../../internal-tls/ca:/etc/qprotect/ca:ro

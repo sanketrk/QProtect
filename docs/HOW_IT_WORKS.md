@@ -8,7 +8,7 @@ proxies requests upstream, and records handshake details for review.
 ## Build the runtime
 
 The Docker build downloads OpenSSL and OpenResty source archives and verifies
-them against the `OPENSSL_SHA256` and `OPENRESTY_SHA256` build arguments. It
+them against the pinned values in `config/build-sources.env`. It
 builds OpenSSL with the FIPS module enabled, then compiles OpenResty against
 the custom OpenSSL headers and libraries. The runtime image includes both
 custom builds and selects one Nginx configuration using
@@ -72,8 +72,8 @@ the built image, configured certificates, client, and OpenSSL runtime.
 
 After TLS terminates, OpenResty forwards HTTP to the configured upstream. The
 hybrid config also includes a `/resource` path that makes a verified TLS
-connection to an HTTPS upstream. The full-PQC reference deployment proxies to
-its application upstream over HTTP inside the cluster.
+connection to an HTTPS upstream. The full-PQC reference deployment verifies
+the LoginApp upstream certificate and SNI over HTTPS inside the cluster.
 
 ## Control and observe
 
@@ -92,16 +92,16 @@ handshake result; it is diagnostic evidence, not a packet capture.
 flowchart LR
     U[Operator] -->|Select allowed policy| D[Dashboard]
     D -->|Update ConfigMap + rollout| Q[QProtect pods]
-    D -->|Create probe Job| P[OpenSSL probe]
-    P -->|TLS 1.3 + selected SNI| Q
+    D -->|TLS 1.3 + selected SNI probe| Q
     Q -->|Access logs| D
     D -->|Protocol, cipher, group, SNI, upstream| U
 ```
 
-The dashboard requires credentials stored in the `qprotect-dashboard-auth`
-Kubernetes Secret. Its probe Job also needs a reachable QProtect image. Sample
-manifests contain placeholder image digests, names, and hostnames that must be
-replaced for a real deployment.
+The dashboard requires credentials and a serving certificate stored in
+`qprotect-dashboard-auth` and `qprotect-dashboard-tls` Secrets. Its probes run
+from the dashboard pod against the QProtect Service. Sample manifests contain
+placeholder image digests, names, and hostnames that must be replaced for a
+real deployment.
 
 ## Scope of evidence
 

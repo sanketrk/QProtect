@@ -16,12 +16,9 @@ rules:
     resources: ["deployments"]
     resourceNames: ["qprotect-full-pqc"]
     verbs: ["get", "patch"]
-  - apiGroups: ["", "apps"]
+  - apiGroups: [""]
     resources: ["pods"]
     verbs: ["get", "list"]
-  - apiGroups: ["batch"]
-    resources: ["jobs"]
-    verbs: ["create"]
   - apiGroups: [""]
     resources: ["pods/log"]
     verbs: ["get"]
@@ -55,10 +52,11 @@ spec:
       serviceAccountName: qprotect-dashboard
       containers:
         - name: dashboard
-          image: registry.example.invalid/qprotect-dashboard:CHANGE_ME
+          image: registry.example.invalid/qprotect-dashboard@sha256:CHANGE_ME
           imagePullPolicy: IfNotPresent
           ports:
-            - containerPort: 8080
+            - name: https
+              containerPort: 8443
           env:
             - name: POD_NAMESPACE
               valueFrom:
@@ -74,6 +72,14 @@ spec:
                 secretKeyRef:
                   name: qprotect-dashboard-auth
                   key: password
+            - name: DASHBOARD_TLS_CERT_FILE
+              value: /etc/qprotect-dashboard/tls/tls.crt
+            - name: DASHBOARD_TLS_KEY_FILE
+              value: /etc/qprotect-dashboard/tls/tls.key
+          volumeMounts:
+            - name: dashboard-tls
+              mountPath: /etc/qprotect-dashboard/tls
+              readOnly: true
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -81,6 +87,10 @@ spec:
             runAsUser: 65532
             capabilities:
               drop: ["ALL"]
+      volumes:
+        - name: dashboard-tls
+          secret:
+            secretName: qprotect-dashboard-tls
 ---
 apiVersion: v1
 kind: Service
@@ -90,9 +100,9 @@ spec:
   selector:
     app: qprotect-dashboard
   ports:
-    - name: http
+    - name: https
       port: 80
-      targetPort: 8080
+      targetPort: https
 ---
 apiVersion: route.openshift.io/v1
 kind: Route
@@ -103,6 +113,8 @@ spec:
     kind: Service
     name: qprotect-dashboard
   port:
-    targetPort: http
+    targetPort: https
   tls:
-    termination: edge
+    termination: reencrypt
+    destinationCACertificate: |
+      # Replace with the PEM CA bundle that issued qprotect-dashboard-tls/tls.crt.

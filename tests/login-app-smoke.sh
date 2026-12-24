@@ -12,12 +12,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-OPENSSL_SHA256="${OPENSSL_SHA256:?set OPENSSL_SHA256}"
-OPENRESTY_SHA256="${OPENRESTY_SHA256:?set OPENRESTY_SHA256}"
+# Source versions and expected hashes from the checked-in lock file.
+. "${root}/config/build-sources.env"
 QPROTECT_LOCAL_TLS_DIR="${cert_dir}/internal-tls"
 signing_key_dir="${cert_dir}/session-signing-keys/login-session-65"
 export QPROTECT_LOCAL_TLS_DIR
-export QPROTECT_LOCAL_TLS_PASSWORD=qprotect-local-test
+export QPROTECT_LOCAL_TLS_PASSWORD="$(openssl rand -hex 24)"
 
 docker build -t qprotect-login-app:latest ./login-app
 docker build \
@@ -35,14 +35,20 @@ docker run --rm --user 0 -v "${signing_key_dir}:/keys" \
 docker run --rm --user 0 -v "${signing_key_dir}:/keys" \
   --entrypoint /opt/openssl-3.5.9/bin/openssl qprotect:hybrid \
   pkey -in /keys/ml_dsa_65.key -pubout -out /keys/ml_dsa_65.pub
-chmod 644 "${signing_key_dir}/ml_dsa_65.key" "${signing_key_dir}/ml_dsa_65.pub"
+chmod 600 "${signing_key_dir}/ml_dsa_65.key"
+chmod 644 "${signing_key_dir}/ml_dsa_65.pub"
 mkdir -p "${cert_dir}/public-ecdsa"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes \
   -keyout "${cert_dir}/public-ecdsa/tls.key" \
   -out "${cert_dir}/public-ecdsa/tls.crt" \
   -days 1 -subj "/CN=localhost" \
   -addext "subjectAltName=DNS:localhost" >/dev/null 2>&1
-chmod -R a+rX "${cert_dir}"
+docker run --rm --user 0 -v "${cert_dir}:/certs" --entrypoint sh qprotect:hybrid \
+  -c 'chown 1001:0 /certs/session-signing-keys/login-session-65/ml_dsa_65.key /certs/public-ecdsa/tls.key'
+chmod 755 "${cert_dir}" "${cert_dir}/public-ecdsa" "${cert_dir}/session-signing-keys" \
+  "${signing_key_dir}" "${cert_dir}/upstream-ca"
+chmod 600 "${cert_dir}/public-ecdsa/tls.key"
+chmod 644 "${cert_dir}/public-ecdsa/tls.crt" "${cert_dir}/upstream-ca/tls.crt"
 
 docker network create qprotect-login-test-smoke >/dev/null
 docker run -d --name qprotect-login-app-smoke --network qprotect-login-test-smoke \

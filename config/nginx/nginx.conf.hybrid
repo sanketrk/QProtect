@@ -12,8 +12,10 @@ thread_pool qprotect_mldsa_verify threads=4 max_queue=256;
 
 http {
     lua_shared_dict qprotect_jwks 128k;
+    lua_shared_dict qprotect_login_limit 1m;
     include /opt/openresty/nginx/conf/mime.types;
     default_type application/octet-stream;
+    server_tokens off;
 
     upstream demo_upstream {
         server {{QPROTECT_UPSTREAM_HOST}}:{{QPROTECT_UPSTREAM_PORT}};
@@ -21,7 +23,7 @@ http {
     }
 
     log_format qprotect '$remote_addr - $remote_user [$time_local] '
-                        '"$request" $status $body_bytes_sent '
+                        '"$request_method $uri $server_protocol" $status $body_bytes_sent '
                         '"$http_referer" "$http_user_agent" '
                         'tls="$ssl_protocol" cipher="$ssl_cipher" curve="$ssl_curve" '
                         'sni="$ssl_server_name" route="$server_name"';
@@ -35,6 +37,7 @@ http {
         listen 8443 ssl;
         server_name _;
         set $qprotect_session_decision "";
+        add_header Strict-Transport-Security "max-age=31536000" always;
 
         ssl_protocols TLSv1.3;
         ssl_ecdh_curve X25519MLKEM768:prime256v1:secp384r1;
@@ -74,6 +77,16 @@ http {
         location /resource {
             access_by_lua_file /opt/openresty/nginx/lua/verify_session.lua;
             proxy_http_version 1.1;
+            proxy_set_header X-QProtect-MLDSA-Public "";
+            proxy_set_header X-QProtect-MLDSA-Token "";
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_set_header X-Forwarded-Host $http_host;
+            proxy_set_header X-QProtect-TLS-Protocol $ssl_protocol;
+            proxy_set_header X-QProtect-TLS-Cipher $ssl_cipher;
+            proxy_set_header X-QProtect-TLS-Curve $ssl_curve;
             proxy_ssl_protocols TLSv1.3;
             proxy_ssl_conf_command Groups X25519MLKEM768;
             proxy_ssl_server_name on;
@@ -91,8 +104,9 @@ http {
             proxy_set_header X-QProtect-MLDSA-Token "";
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-For $remote_addr;
             proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_set_header X-Forwarded-Host $http_host;
             proxy_set_header X-QProtect-TLS-Protocol $ssl_protocol;
             proxy_set_header X-QProtect-TLS-Cipher $ssl_cipher;
             proxy_set_header X-QProtect-TLS-Curve $ssl_curve;

@@ -16,9 +16,13 @@ The workspace **Log out** button calls `POST /api/logout`, which expires the
 ML-DSA cookie chunks and returns the browser to the sign-in page.
 
 ```sh
-export DEMO_USERNAME='demo'
+export DEMO_USERNAME='<choose-a-private-username>'
 export DEMO_PASSWORD_BCRYPT='<bcrypt hash>'
 ```
+
+Choose a private username and password. Generate the bcrypt hash locally, for
+example with Apache `htpasswd`, and keep both values in your shell environment
+or secret manager. Do not commit them.
 
 LoginApp uses the JDK 25 ML-DSA provider directly. Mount the
 `QPROTECT_SIGNING_KEYS` directory read-only into LoginApp and set
@@ -47,11 +51,12 @@ repository root:
 
 ```sh
 cd ..
-export OPENSSL_SHA256='<approved-openssl-sha256>'
-export OPENRESTY_SHA256='<approved-openresty-sha256>'
-docker build --build-arg OPENSSL_SHA256="$OPENSSL_SHA256" \
-  --build-arg OPENRESTY_SHA256="$OPENRESTY_SHA256" \
-  --build-arg QPROTECT_BUILD_PROFILE=hybrid -t qprotect:hybrid .
+export DEMO_USERNAME='operator'
+read -r -s -p 'LoginApp password: ' DEMO_PASSWORD; echo
+export DEMO_PASSWORD_BCRYPT="$(htpasswd -bnBC 12 '' "$DEMO_PASSWORD" | cut -d: -f2)"
+unset DEMO_PASSWORD
+export QPROTECT_LOCAL_TLS_PASSWORD="$(openssl rand -hex 24)"
+docker build --build-arg QPROTECT_BUILD_PROFILE=hybrid -t qprotect:hybrid .
 docker build -t qprotect-login-app:latest ./login-app
 ./scripts/internal-tls-bootstrap.sh
 ```
@@ -72,25 +77,11 @@ browser user-space APIs generally do not expose that detail. Use QProtect's
 custom PQC-capable OpenSSL client or packet capture to prove transport
 negotiation.
 
-## Run with Docker
-
-```sh
-docker build -t qprotect-login-app ./login-app
-docker run --rm -p 127.0.0.1:8080:8080 qprotect-login-app
-```
-
-Open `http://localhost:8080/`.
-
-For a production-style proxy demonstration, put QProtect TLS in front of this
-service and use HTTPS upstream or a trusted internal network policy.
-
 ## QProtect proxy demonstration
 
 The repository harness builds QProtect, this Spring app, and a Docker network:
 
 ```sh
-export OPENSSL_SHA256='<approved-openssl-sha256>'
-export OPENRESTY_SHA256='<approved-openresty-sha256>'
 ../tests/login-app-smoke.sh
 ```
 

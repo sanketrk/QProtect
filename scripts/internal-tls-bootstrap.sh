@@ -3,7 +3,8 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 tls_dir="${QPROTECT_LOCAL_TLS_DIR:-${root}/internal-tls}"
-password="${QPROTECT_LOCAL_TLS_PASSWORD:-qprotect-local-dev}"
+: "${QPROTECT_LOCAL_TLS_PASSWORD:?set a unique QPROTECT_LOCAL_TLS_PASSWORD before generating local TLS material}"
+password="${QPROTECT_LOCAL_TLS_PASSWORD}"
 
 if [[ -e "${tls_dir}/ca/ca.crt" || -e "${tls_dir}/ca-private/ca.key" ]]; then
   echo "Internal TLS files already exist in ${tls_dir}; refusing to replace them" >&2
@@ -39,10 +40,18 @@ issue_cert() {
 }
 
 issue_cert login-app login-app
-docker run --rm -v "${tls_dir}/ca:/tls" eclipse-temurin:25-jre \
+docker run --rm -v "${tls_dir}/ca:/tls" eclipse-temurin:25-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a \
   keytool -importcert -noprompt -storetype PKCS12 -keystore /tls/truststore.p12 \
   -storepass "${password}" -alias qprotect-local-ca -file /tls/ca.crt >/dev/null 2>&1
-chmod -R a+rX "${tls_dir}"
-chmod 600 "${tls_dir}/ca-private/ca.key" "${tls_dir}/login-app/tls.key"
+docker run --rm --user 0 -v "${tls_dir}/login-app:/keys" --entrypoint sh qprotect:hybrid \
+  -c 'chown 1001:0 /keys/tls.p12'
+docker run --rm --user 0 -v "${tls_dir}/ca:/keys" --entrypoint sh qprotect:hybrid \
+  -c 'chown 1001:1001 /keys/truststore.p12'
+chmod 700 "${tls_dir}/ca-private"
+chmod 755 "${tls_dir}/login-app"
+chmod 755 "${tls_dir}/ca"
+chmod 600 "${tls_dir}/ca-private/ca.key" "${tls_dir}/login-app/tls.key" \
+  "${tls_dir}/login-app/tls.p12" "${tls_dir}/ca/truststore.p12"
+chmod 644 "${tls_dir}/ca/ca.crt" "${tls_dir}/login-app/tls.crt"
 
 echo "Generated development-only internal TLS certificates in ${tls_dir}"

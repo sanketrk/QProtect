@@ -34,10 +34,14 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import java.security.PublicKey;
+import java.security.MessageDigest;
+import java.nio.file.attribute.FileTime;
+import java.util.concurrent.ConcurrentHashMap;
 
 @RestController
 public class LoginController {
   private static final String JWS_ALGORITHM = "ML-DSA-65";
+  private static final System.Logger LOGGER = System.getLogger(LoginController.class.getName());
   private static final String JWS_ISSUER = "qprotect-login-app";
   private static final String JWS_AUDIENCE = "qprotect-session-proxy";
   private static final String COOKIE_NAME = "QPROTECT_SESSION_MLDSA65";
@@ -45,12 +49,13 @@ public class LoginController {
   private static final int MAX_COOKIE_CHUNKS = 4;
   private static final String USERNAME = System.getenv().getOrDefault("DEMO_USERNAME", "");
   private static final String PASSWORD_HASH = System.getenv().getOrDefault("DEMO_PASSWORD_BCRYPT", "");
-  private static final Path SIGNING_KEYS_DIR = Path.of(
-      System.getenv().getOrDefault("QPROTECT_SIGNING_KEYS", "/etc/qprotect/signing"));
-  private static final String SIGNING_KEY_ID = System.getenv().getOrDefault("QPROTECT_SESSION_JWS_KEY_ID", "login-session-1");
+  private static final Path SIGNING_KEYS_DIR = signingKeysDirectory();
+  private static final String SIGNING_KEY_ID = System.getenv().getOrDefault("QPROTECT_SESSION_JWS_KEY_ID", "login-session-65");
   private static final BCryptPasswordEncoder PASSWORD_ENCODER = new BCryptPasswordEncoder();
+  private static final String DUMMY_PASSWORD_HASH = createDummyPasswordHash();
   private static final ObjectMapper JSON = new ObjectMapper();
   private static final MlDsaKeyMaterial ML_DSA_KEYS = loadMlDsaKeyMaterial();
+  private static final ConcurrentHashMap<String, CachedPublicKey> PUBLIC_KEYS = new ConcurrentHashMap<>();
 
   @GetMapping(value = "/api/session", produces = MediaType.APPLICATION_JSON_VALUE)
   public Map<String, Object> session(HttpServletRequest request) {
@@ -78,7 +83,11 @@ public class LoginController {
           if (!validKeyId(keyId)) continue;
           Path publicPath = directory.resolve("ml_dsa_65.pub");
           if (!Files.isRegularFile(publicPath)) continue;
-          keys.add(jwk(keyId, readPublicKey(publicPath)));
+          try {
+            keys.add(jwk(keyId, publicKeyFor(keyId, publicPath).rawPublicKey()));
+          } catch (Exception exception) {
+            LOGGER.log(System.Logger.Level.WARNING, "Skipping invalid public signing key {0}", keyId);
+          }
         }
       }
       if (keys.isEmpty()) throw new IOException("no ML-DSA-65 public keys found");
@@ -100,21 +109,36 @@ public class LoginController {
       response.setStatus(403);
       return Map.of("authenticated", false, "error", "origin not allowed");
     }
-    if (USERNAME.isBlank() || PASSWORD_HASH.isBlank() || !signingConfigured()) {
+    if (USERNAME.isBlank() || !validPasswordHash(PASSWORD_HASH) || !signingConfigured()) {
       response.setStatus(503);
       return Map.of("authenticated", false, "error", "authentication is not configured");
     }
-    if (!USERNAME.equals(username) || !PASSWORD_ENCODER.matches(password, PASSWORD_HASH)) {
+    boolean usernameMatches = MessageDigest.isEqual(
+        USERNAME.getBytes(StandardCharsets.UTF_8), username.getBytes(StandardCharsets.UTF_8));
+    String comparisonHash = usernameMatches ? PASSWORD_HASH : DUMMY_PASSWORD_HASH;
+    boolean passwordMatches;
+    try {
+      passwordMatches = PASSWORD_ENCODER.matches(password, comparisonHash);
+    } catch (IllegalArgumentException exception) {
+      LOGGER.log(System.Logger.Level.ERROR, "DEMO_PASSWORD_BCRYPT is invalid");
+      response.setStatus(503);
+      return Map.of("authenticated", false, "error", "authentication is not configured");
+    }
+    if (!usernameMatches || !passwordMatches) {
       response.setStatus(401);
       return Map.of("authenticated", false, "error", "invalid credentials");
     }
 
     long now = Instant.now().getEpochSecond();
-    String payload = "{\"iss\":\"" + JWS_ISSUER + "\",\"aud\":\"" + JWS_AUDIENCE
-        + "\",\"sub\":\"" + escape(USERNAME) + "\",\"iat\":" + now + ",\"exp\":" + (now + 900)
-        + ",\"jti\":\"" + UUID.randomUUID() + "\"}";
     try {
-      setChunkedCookies(signPayload(payload), response);
+      Map<String, Object> claims = new LinkedHashMap<>();
+      claims.put("iss", JWS_ISSUER);
+      claims.put("aud", JWS_AUDIENCE);
+      claims.put("sub", USERNAME);
+      claims.put("iat", now);
+      claims.put("exp", now + 900);
+      claims.put("jti", UUID.randomUUID().toString());
+      setChunkedCookies(signPayload(claims), response);
     } catch (Exception exception) {
       response.setStatus(503);
       return Map.of("authenticated", false, "error", "session signing is unavailable");
@@ -152,7 +176,12 @@ public class LoginController {
   }
 
   @PostMapping(value = "/api/echo", produces = MediaType.APPLICATION_JSON_VALUE)
-  public Map<String, Object> echo(@RequestParam Map<String, String> payload) {
+  public Map<String, Object> echo(@RequestParam Map<String, String> payload,
+      HttpServletRequest request, HttpServletResponse response) {
+    if (!sameOrigin(request)) {
+      response.setStatus(403);
+      return Map.of("error", "origin not allowed");
+    }
     return Map.of("status", "received", "payload", payload, "time", Instant.now().toString());
   }
 
@@ -161,10 +190,8 @@ public class LoginController {
     if (origin == null || origin.isBlank()) return false;
     try {
       URI originUri = URI.create(origin);
-      String forwardedProto = request.getHeader("X-Forwarded-Proto");
-      String forwardedHost = request.getHeader("X-Forwarded-Host");
-      String scheme = forwardedProto == null || forwardedProto.isBlank() ? request.getScheme() : forwardedProto;
-      String hostHeader = forwardedHost == null || forwardedHost.isBlank() ? request.getHeader("Host") : forwardedHost;
+      String scheme = request.getScheme();
+      String hostHeader = request.getHeader("Host");
       String host = hostHeader == null ? "" : hostHeader.split(":")[0];
       return scheme.equals(originUri.getScheme()) && host.equalsIgnoreCase(originUri.getHost());
     } catch (Exception exception) {
@@ -188,9 +215,17 @@ public class LoginController {
       Object issuer = claims.get("iss");
       Object audience = claims.get("aud");
       Object expiry = claims.get("exp");
+      Object issuedAt = claims.get("iat");
+      Object notBefore = claims.get("nbf");
       Object subject = claims.get("sub");
+      long now = Instant.now().getEpochSecond();
       if (!valid || !JWS_ISSUER.equals(issuer) || !JWS_AUDIENCE.equals(audience)
-          || !(expiry instanceof Number) || ((Number) expiry).longValue() <= Instant.now().getEpochSecond()
+          || !(expiry instanceof Number) || ((Number) expiry).longValue() <= now
+          || !(issuedAt instanceof Number) || ((Number) issuedAt).longValue() > now + 30
+          || ((Number) expiry).longValue() - ((Number) issuedAt).longValue() > 900
+          || ((Number) issuedAt).longValue() < now - 900
+          || (notBefore != null && (!(notBefore instanceof Number)
+              || ((Number) notBefore).longValue() > now + 30))
           || !(subject instanceof String)) return null;
       return (String) subject;
     } catch (Exception exception) {
@@ -221,13 +256,13 @@ public class LoginController {
     return token.toString();
   }
 
-  private String signPayload(String payload) {
-    String headerJson = "{\"alg\":\"ML-DSA-65\",\"kid\":\"" + SIGNING_KEY_ID
-        + "\",\"typ\":\"JWT\"}";
+  private String signPayload(Map<String, Object> claims) throws IOException {
+    Map<String, Object> headerClaims = Map.of(
+        "alg", JWS_ALGORITHM, "kid", SIGNING_KEY_ID, "typ", "JWT");
     String header = Base64.getUrlEncoder().withoutPadding()
-        .encodeToString(headerJson.getBytes(StandardCharsets.UTF_8));
+        .encodeToString(JSON.writeValueAsBytes(headerClaims));
     String encodedPayload = Base64.getUrlEncoder().withoutPadding()
-        .encodeToString(payload.getBytes(StandardCharsets.UTF_8));
+        .encodeToString(JSON.writeValueAsBytes(claims));
     String signingInput = header + "." + encodedPayload;
     try {
       Signature signature = Signature.getInstance("ML-DSA");
@@ -245,10 +280,7 @@ public class LoginController {
     if (!validKeyId(keyId) || signatureBytes.length != 3309) return false;
     try {
       Path publicPath = SIGNING_KEYS_DIR.resolve(keyId).resolve("ml_dsa_65.pub");
-      byte[] encoded = readPem(publicPath, "PUBLIC KEY");
-      PublicKey publicKey = KeyFactory.getInstance("ML-DSA")
-          .generatePublic(new X509EncodedKeySpec(encoded));
-      if (subjectPublicKey(publicKey.getEncoded()).length != 1952) return false;
+      PublicKey publicKey = publicKeyFor(keyId, publicPath).publicKey();
       Signature verifier = Signature.getInstance("ML-DSA");
       verifier.initVerify(publicKey);
       verifier.update(signingInput.getBytes(StandardCharsets.US_ASCII));
@@ -262,9 +294,29 @@ public class LoginController {
     return ML_DSA_KEYS != null;
   }
 
+  private static String createDummyPasswordHash() {
+    int strength = 10;
+    if (PASSWORD_HASH.matches("\\$2[aby]\\$[0-9]{2}\\$.*")) {
+      try {
+        strength = Math.max(4, Math.min(16, Integer.parseInt(PASSWORD_HASH.substring(4, 6))));
+      } catch (NumberFormatException ignored) {
+        strength = 10;
+      }
+    }
+    return new BCryptPasswordEncoder(strength).encode(UUID.randomUUID().toString());
+  }
+
+  private static boolean validPasswordHash(String hash) {
+    if (hash == null || !hash.matches("\\$2[aby]\\$[0-9]{2}\\$[./A-Za-z0-9]{53}")) return false;
+    int strength = Integer.parseInt(hash.substring(4, 6));
+    return strength >= 10 && strength <= 16;
+  }
+
   private static MlDsaKeyMaterial loadMlDsaKeyMaterial() {
     if (!validKeyId(SIGNING_KEY_ID)) {
-      throw new IllegalStateException("invalid ML-DSA signing key ID");
+      LOGGER.log(System.Logger.Level.ERROR,
+          "ML-DSA-65 signing key ID is invalid; login and JWKS will return 503");
+      return null;
     }
     Path base = SIGNING_KEYS_DIR.toAbsolutePath().normalize();
     Path directory = base.resolve(SIGNING_KEY_ID).normalize();
@@ -291,8 +343,35 @@ public class LoginController {
       if (!verifier.verify(proof)) throw new IllegalStateException("ML-DSA signing keys do not match");
       return new MlDsaKeyMaterial(privateKey, rawPublicKey);
     } catch (Exception exception) {
-      throw new IllegalStateException("could not load ML-DSA-65 signing keys from " + directory, exception);
+      LOGGER.log(System.Logger.Level.ERROR,
+          "ML-DSA-65 signing keys are unavailable; login and JWKS will return 503");
+      return null;
     }
+  }
+
+  private static Path signingKeysDirectory() {
+    try {
+      return Path.of(System.getenv().getOrDefault("QPROTECT_SIGNING_KEYS", "/etc/qprotect/signing"));
+    } catch (RuntimeException exception) {
+      LOGGER.log(System.Logger.Level.ERROR,
+          "QPROTECT_SIGNING_KEYS is invalid; login and JWKS will return 503");
+      return Path.of("/qprotect-invalid-signing-path");
+    }
+  }
+
+  private static synchronized CachedPublicKey publicKeyFor(String keyId, Path path) throws Exception {
+    FileTime modified = Files.getLastModifiedTime(path);
+    long size = Files.size(path);
+    CachedPublicKey cached = PUBLIC_KEYS.get(keyId);
+    if (cached != null && cached.modified().equals(modified) && cached.size() == size) return cached;
+    byte[] encoded = readPem(path, "PUBLIC KEY");
+    PublicKey publicKey = KeyFactory.getInstance("ML-DSA")
+        .generatePublic(new X509EncodedKeySpec(encoded));
+    byte[] raw = subjectPublicKey(publicKey.getEncoded());
+    if (raw.length != 1952) throw new IOException("public key is not ML-DSA-65");
+    CachedPublicKey loaded = new CachedPublicKey(modified, size, publicKey, raw);
+    PUBLIC_KEYS.put(keyId, loaded);
+    return loaded;
   }
 
   private static boolean validKeyId(String keyId) {
@@ -343,6 +422,8 @@ public class LoginController {
   }
 
   private record MlDsaKeyMaterial(PrivateKey privateKey, byte[] publicKeyBytes) {}
+
+  private record CachedPublicKey(FileTime modified, long size, PublicKey publicKey, byte[] rawPublicKey) {}
 
   private record DerElement(int tag, byte[] value) {}
 
@@ -404,7 +485,4 @@ public class LoginController {
     response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
   }
 
-  private String escape(String value) {
-    return value.replace("\\", "\\\\").replace("\"", "\\\"");
-  }
 }
