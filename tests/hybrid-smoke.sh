@@ -11,8 +11,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-OPENSSL_SHA256="${OPENSSL_SHA256:?set OPENSSL_SHA256}"
-OPENRESTY_SHA256="${OPENRESTY_SHA256:?set OPENRESTY_SHA256}"
+# Source versions and expected hashes from the checked-in lock file.
+. "${root}/config/build-sources.env"
 
 rm -rf "${root}/test-certs"
 mkdir -p "${root}/test-certs/public-ecdsa" "${root}/test-certs/upstream-ca" "${root}/test-certs/internal-ca"
@@ -25,14 +25,16 @@ cp "${root}/test-certs/public-ecdsa/tls.crt" "${root}/test-certs/upstream-ca/tls
 cp "${root}/test-certs/public-ecdsa/tls.crt" "${root}/test-certs/internal-ca/ca.crt"
 chmod 0755 "${root}/test-certs" "${root}/test-certs/public-ecdsa" \
   "${root}/test-certs/upstream-ca" "${root}/test-certs/internal-ca"
-chmod 0644 "${root}/test-certs/public-ecdsa/tls.crt" \
-  "${root}/test-certs/public-ecdsa/tls.key" "${root}/test-certs/internal-ca/ca.crt"
 
 docker build \
   --build-arg OPENSSL_SHA256="${OPENSSL_SHA256}" \
   --build-arg OPENRESTY_SHA256="${OPENRESTY_SHA256}" \
   --build-arg QPROTECT_BUILD_PROFILE=hybrid \
   -t qprotect:hybrid .
+
+docker run --rm --user 0 -v "${root}/test-certs:/certs" --entrypoint sh qprotect:hybrid \
+  -c 'chown 1001:0 /certs/public-ecdsa/tls.key && chmod 600 /certs/public-ecdsa/tls.key'
+chmod 644 "${root}/test-certs/public-ecdsa/tls.crt" "${root}/test-certs/internal-ca/ca.crt"
 
 docker network create qprotect-hybrid-test >/dev/null
 docker run -d --name qprotect-hybrid-upstream --network qprotect-hybrid-test \

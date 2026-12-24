@@ -1,6 +1,0 @@
-services:
-  login-app:
-    build:
-      context: ../../login-app
-    ports:
-      - "8080:8080"

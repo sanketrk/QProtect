@@ -50,6 +50,30 @@ local function reject()
     return ngx.exit(ngx.HTTP_UNAUTHORIZED)
 end
 
+local function rate_limit_login()
+    local limits = ngx.shared.qprotect_login_limit
+    if not limits then
+        ngx.log(ngx.ERR, "login rate-limit dictionary is unavailable")
+        ngx.status = ngx.HTTP_SERVICE_UNAVAILABLE
+        return ngx.exit(ngx.HTTP_SERVICE_UNAVAILABLE)
+    end
+    local key = "login:" .. (ngx.var.binary_remote_addr or ngx.var.remote_addr)
+    local count, err = limits:incr(key, 1, 0, 60)
+    if not count then
+        ngx.log(ngx.ERR, "login rate-limit counter unavailable: ", err or "unknown")
+        ngx.status = ngx.HTTP_SERVICE_UNAVAILABLE
+        return ngx.exit(ngx.HTTP_SERVICE_UNAVAILABLE)
+    end
+    if count > 10 then
+        ngx.header["Retry-After"] = "60"
+        ngx.status = 429
+        ngx.header.content_type = "application/json"
+        ngx.say('{"error":"too many login attempts"}')
+        return ngx.exit(429)
+    end
+    return true
+end
+
 local function read_session_cookie()
     local raw = ngx.var.http_cookie
     if not raw or raw == "" then return nil, false end
@@ -129,6 +153,10 @@ local function verify_mldsa65(signature, kid, token)
                 if raw and #raw == 1952 then valid[jwk.kid] = jwk.pub end
             end
         end
+        if next(valid) == nil then
+            ngx.log(ngx.ERR, "session JWKS has no usable ML-DSA-65 verification keys")
+            return nil
+        end
         local encoded = cjson.encode(valid)
         if not encoded or not cache:set("keys", encoded, ttl) then
             ngx.log(ngx.ERR, "could not cache session JWKS")
@@ -139,7 +167,20 @@ local function verify_mldsa65(signature, kid, token)
 
     local encoded = cache:get("keys")
     local keys = encoded and cjson.decode(encoded) or nil
-    if type(keys) ~= "table" then keys = fetch_jwks() end
+    if type(keys) ~= "table" or next(keys) == nil then
+        if cache:add("initial-fetch-lock", true, 5) then
+            keys = fetch_jwks()
+            cache:delete("initial-fetch-lock")
+        else
+            -- Coalesce concurrent cold-cache requests into one JWKS fetch.
+            for _ = 1, 50 do
+                ngx.sleep(0.01)
+                encoded = cache:get("keys")
+                keys = encoded and cjson.decode(encoded) or nil
+                if type(keys) == "table" and next(keys) ~= nil then break end
+            end
+        end
+    end
     if not keys then
         ngx.log(ngx.ERR, "could not retrieve a valid session JWKS")
         return nil, "unavailable"
@@ -164,6 +205,10 @@ local function verify_mldsa65(signature, kid, token)
 end
 
 if public_request() then
+    if ngx.var.uri == "/api/login" and ngx.req.get_method() == "POST" then
+        local limited = rate_limit_login()
+        if limited ~= true then return limited end
+    end
     ngx.var.qprotect_session_decision = "public"
     return
 end
@@ -188,10 +233,14 @@ if not header_json or not payload_json or not signature then return reject() end
 
 local header = cjson.decode(header_json)
 local payload = cjson.decode(payload_json)
+local now = ngx.time()
 if type(header) ~= "table" or header.alg ~= algorithm or header.typ ~= "JWT"
     or type(payload) ~= "table" or type(payload.sub) ~= "string"
     or payload.iss ~= issuer or payload.aud ~= audience
-    or type(payload.exp) ~= "number" or payload.exp <= ngx.time() then
+    or type(payload.iat) ~= "number" or type(payload.exp) ~= "number"
+    or payload.iat > now + 30 or payload.iat < now - 900
+    or payload.exp <= now or payload.exp - payload.iat > 900
+    or (payload.nbf ~= nil and (type(payload.nbf) ~= "number" or payload.nbf > now + 30)) then
     return reject()
 end
 

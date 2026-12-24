@@ -23,22 +23,12 @@ operational controls separately.
 - Approved checksums for the pinned OpenSSL 3.5.9 and OpenResty 1.27.1.2 sources
 - Java 25 only if building/running the LoginApp outside Docker
 
-Download the pinned source archives, calculate checksums, and build:
+Build against the checked-in source version and checksum lock:
 
 ```sh
 cd /path/to/QProtect
 
-curl -fL "https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz" \
-  -o /tmp/openssl-3.5.9.tar.gz
-curl -fL "https://openresty.org/download/openresty-1.27.1.2.tar.gz" \
-  -o /tmp/openresty-1.27.1.2.tar.gz
-
-export OPENSSL_SHA256="$(sha256sum /tmp/openssl-3.5.9.tar.gz | cut -d' ' -f1)"
-export OPENRESTY_SHA256="$(sha256sum /tmp/openresty-1.27.1.2.tar.gz | cut -d' ' -f1)"
-
 docker build \
-  --build-arg OPENSSL_SHA256="$OPENSSL_SHA256" \
-  --build-arg OPENRESTY_SHA256="$OPENRESTY_SHA256" \
   --build-arg QPROTECT_BUILD_PROFILE=hybrid \
   -t qprotect:hybrid .
 
@@ -48,12 +38,9 @@ docker build -t qprotect-login-app ./login-app
 Build a full-PQC image instead with
 `--build-arg QPROTECT_BUILD_PROFILE=full-pqc`.
 
-The repository smoke tests are more complete than a manual single-container
-start and require approved checksums:
+The repository smoke tests use the checked-in checksum lock:
 
 ```sh
-export OPENSSL_SHA256='<approved checksum>'
-export OPENRESTY_SHA256='<approved checksum>'
 ./tests/hybrid-smoke.sh
 ./tests/full-pqc-smoke.sh
 ./tests/login-app-smoke.sh
@@ -104,11 +91,7 @@ Build local images and create certificates:
 
 ```sh
 cd /path/to/QProtect
-export OPENSSL_SHA256='<approved-openssl-sha256>'
-export OPENRESTY_SHA256='<approved-openresty-sha256>'
-docker build --build-arg OPENSSL_SHA256="$OPENSSL_SHA256" \
-  --build-arg OPENRESTY_SHA256="$OPENRESTY_SHA256" \
-  --build-arg QPROTECT_BUILD_PROFILE=hybrid -t qprotect:hybrid .
+docker build --build-arg QPROTECT_BUILD_PROFILE=hybrid -t qprotect:hybrid .
 docker build -t qprotect-login-app:latest ./login-app
 ./scripts/prebuilt-hybrid-bootstrap.sh
 ./scripts/internal-tls-bootstrap.sh
@@ -120,11 +103,17 @@ QProtect fetches and caches it for local native verification:
 
 ```sh
 export QPROTECT_SESSION_JWS_KEY_ID=login-session-65
+export QPROTECT_LOCAL_TLS_PASSWORD="$(openssl rand -hex 24)"
+export DEMO_USERNAME='operator'
+read -r -s -p 'LoginApp password: ' DEMO_PASSWORD; echo
+export DEMO_PASSWORD_BCRYPT="$(htpasswd -bnBC 12 '' "$DEMO_PASSWORD" | cut -d: -f2)"
+unset DEMO_PASSWORD
 ./scripts/session-signing-key-bootstrap.sh
 docker compose -f deploy/compose/docker-compose.prebuilt-hybrid.yml up -d --build
 ```
 
-Open `https://localhost:9448` and sign in with `demo/demo`. Stop the stack with
+Open `https://localhost:9448` and sign in with the credentials you supplied in
+`DEMO_USERNAME` and `DEMO_PASSWORD_BCRYPT`. Stop the stack with
 `docker compose -f deploy/compose/docker-compose.prebuilt-hybrid.yml down`.
 
 For OpenShift, mount the ML-DSA key Secret read-only into LoginApp and
@@ -139,8 +128,6 @@ certificates and cleans up them afterward. It is the authoritative repository
 example for the runtime-supported certificate layout:
 
 ```sh
-export OPENSSL_SHA256='<approved checksum>'
-export OPENRESTY_SHA256='<approved checksum>'
 ./tests/full-pqc-smoke.sh
 ```
 

@@ -17,7 +17,6 @@
     .metrics { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; } .metric { background:#eef4ff; border-radius:12px; padding:14px; } .metric small { color:var(--muted); display:block; } .metric strong { display:block; margin-top:5px; color:#315efb; }
     .actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:16px; } button { border:0; border-radius:9px; background:var(--blue); color:white; padding:.7rem 1rem; font-weight:700; cursor:pointer; } button.secondary { background:#edf2ff; color:#315efb; }
     input { border:1px solid #d9e1ed; border-radius:8px; padding:.7rem; width:min(280px,100%); margin-top:12px; }
-    .warning { color:#7a5618; font-size:.78rem; }
     @media(max-width:760px){ .grid{grid-template-columns:1fr}.metrics{grid-template-columns:1fr}}
   </style>
 </head>
@@ -44,7 +43,6 @@
         <input id="message" value="Backend services are reachable" aria-label="Message">
         <div class="actions"><button id="echo">Send echo</button></div>
         <pre id="echoResult">Waiting for a request.</pre>
-        <p class="warning">The session API exposes the demo HttpOnly cookie value for observability.</p>
       </section>
     </div>
   </main>

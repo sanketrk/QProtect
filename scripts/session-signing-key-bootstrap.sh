@@ -10,7 +10,7 @@ case "${key_id}" in
 esac
 
 mkdir -p "${key_dir}"
-chmod 700 "${key_dir}"
+chmod 755 "${key_dir}"
 if [[ -e "${key_dir}/ml_dsa_65.key" || -e "${key_dir}/ml_dsa_65.pub" ]]; then
   echo "ML-DSA-65 key files already exist in ${key_dir}; refusing to overwrite" >&2
   exit 1
@@ -26,8 +26,9 @@ docker run --rm --user 0 \
   --entrypoint /opt/openssl-3.5.9/bin/openssl \
   qprotect:hybrid pkey -in /keys/ml_dsa_65.key -pubout -out /keys/ml_dsa_65.pub
 
-# The local LoginApp container runs as UID 1001. This development-only key is
-# readable through its read-only bind mount. Use a managed secret in production.
-chmod 644 "${key_dir}/ml_dsa_65.key"
+# The local LoginApp runs as UID 1001. Keep the private key owner-readable only.
+docker run --rm --user 0 -v "${key_dir}:/keys" --entrypoint sh qprotect:hybrid \
+  -c 'chown 1001:0 /keys/ml_dsa_65.key'
+chmod 600 "${key_dir}/ml_dsa_65.key"
 chmod 644 "${key_dir}/ml_dsa_65.pub"
 echo "Generated local ML-DSA-65 signing key pair in ${key_dir}"

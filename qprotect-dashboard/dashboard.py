@@ -1,10 +1,11 @@
 import json
+import logging
 import os
 import re
 import ssl
 import time
-import secrets
 import subprocess
+import threading
 import urllib.request
 import urllib.error
 import base64
@@ -22,8 +23,14 @@ PORT = os.environ.get("KUBERNETES_SERVICE_PORT_HTTPS", "443")
 LOCAL_MODE = os.environ.get("DASHBOARD_LOCAL_MODE", "0") == "1"
 LOCAL_POLICY = "pqc-hybrid"
 LOCAL_LOG = os.environ.get("QPROTECT_LOCAL_LOG", "/var/log/qprotect/access.log")
-PROBE_IMAGE = os.environ.get("QPROTECT_PROBE_IMAGE", "registry.example.invalid/qprotect:CHANGE_ME")
 PROBE_SERVICE = os.environ.get("QPROTECT_PROBE_SERVICE", "qprotect-full-pqc")
+PROBE_PORT = os.environ.get("QPROTECT_PROBE_PORT", "443")
+LOGGER = logging.getLogger("qprotect-dashboard")
+DASHBOARD_TLS_CERT = os.environ.get("DASHBOARD_TLS_CERT_FILE", "")
+DASHBOARD_TLS_KEY = os.environ.get("DASHBOARD_TLS_KEY_FILE", "")
+PROBE_LOCK = threading.Lock()
+PROBE_TIMES = {}
+PROBE_SLOTS = threading.BoundedSemaphore(3)
 PROBE_PROFILES = {
     "classical": ("classical.example", "ECDSA P-384 / classical"),
     "mldsa44": ("mldsa44.example.internal", "ML-DSA-44"),
@@ -47,7 +54,7 @@ def parse_access_line(line, pod):
     request = re.search(r'"([A-Z]+) ([^" ]+)(?: HTTP/[^" ]+)?"\s+(\d{3})', line)
     return {
         "pod": pod, "timestamp": timestamp,
-        "request": f"{request.group(1)} {request.group(2)}" if request else "HTTP request",
+        "request": f"{request.group(1)} {urlsplit(request.group(2)).path}" if request else "HTTP request",
         "status": request.group(3) if request else "unknown",
         "protocol": value(r'\btls="([^"]*)"'),
         "cipher": value(r'\bcipher="([^"]*)"'),
@@ -93,8 +100,8 @@ def k8s_request(path, method="GET", body=None, content_type="application/json"):
             payload = response.read()
             return json.loads(payload) if payload else {}
     except urllib.error.HTTPError as error:
-        detail = error.read().decode(errors="replace")
-        raise RuntimeError(f"Kubernetes API {error.code}: {detail}")
+        LOGGER.error("Kubernetes API request failed with status %s", error.code)
+        raise RuntimeError("Kubernetes API request failed") from error
 
 def get_config():
     return k8s_request(f"/api/v1/namespaces/{NAMESPACE}/configmaps/{CONFIG_MAP}")
@@ -111,8 +118,9 @@ def status():
             raw_lines.sort(key=raw_log_time)
             observations = [parse_access_line(line, "local-docker") for line in lines
                             if re.search(r'\b(?:curve|tls|cipher)="', line)]
-        except OSError as error:
-            errors.append(f"local-docker: {error}")
+        except OSError:
+            LOGGER.exception("Local QProtect log read failed")
+            errors.append("local-docker: log read failed")
         return {
             "policy": LOCAL_POLICY,
             "curve": GROUP_POLICIES[LOCAL_POLICY],
@@ -134,12 +142,12 @@ def status():
 def observations():
     pods = k8s_request(
         f"/api/v1/namespaces/{NAMESPACE}/pods?"
-        f"labelSelector=app%3D{DEPLOYMENT}"
+        f"labelSelector=app%3D{DEPLOYMENT}&limit=20"
     )
     records = []
     raw_lines = []
     errors = []
-    for pod in pods.get("items", []):
+    for pod in pods.get("items", [])[:20]:
         name = pod["metadata"]["name"]
         try:
             base, context, headers = kubernetes_context()
@@ -152,8 +160,9 @@ def observations():
             raw_lines.extend(f"[{name}] {line}" for line in lines[-30:])
             records.extend(parse_access_line(line, name) for line in lines
                            if re.search(r'\b(?:curve|tls|cipher)="', line))
-        except Exception as error:
-            errors.append(f"{name}: {error}")
+        except Exception:
+            LOGGER.exception("Could not read QProtect pod log")
+            errors.append(f"{name}: log read failed")
     records.sort(key=observation_time)
     raw_lines.sort(key=raw_log_time)
     return records[-50:], raw_lines[-30:], errors
@@ -189,115 +198,69 @@ def apply_policy(policy):
     )
     return status()
 
-def run_probe(profile):
-    if LOCAL_MODE:
-        if profile not in PROBE_PROFILES:
-            raise ValueError("Unsupported probe profile")
-        sni, label = PROBE_PROFILES[profile]
-        openssl = "/opt/openssl-3.5.9/bin/openssl"
-        if not os.path.exists(openssl):
-            return {
-                "profile": profile,
-                "label": label,
-                "status": "unavailable",
-                "summary": "The dashboard container is not yet configured with the PQC-capable OpenSSL probe.",
-            }
-        env = os.environ.copy()
-        env.update({
-            "OPENSSL_CONF": "/opt/openssl-3.5.9/ssl/openssl.cnf",
-            "OPENSSL_MODULES": "/opt/openssl-3.5.9/lib64/ossl-modules",
-            "LD_LIBRARY_PATH": "/opt/openssl-3.5.9/lib64",
-        })
-        command = [
-            openssl, "s_client", "-brief", "-msg",
-            "-connect", f"{os.environ.get('QPROTECT_PROBE_HOST', 'qprotect-full-pqc-login-proxy')}:8443",
-            "-servername", sni, "-tls1_3", "-groups", "X25519MLKEM768",
-        ]
-        try:
-            completed = subprocess.run(command, input="", text=True, capture_output=True, timeout=20, env=env)
-            log = (completed.stdout + "\n" + completed.stderr).strip()
-        except Exception as error:
-            log = str(error)
-        succeeded = "CONNECTION ESTABLISHED" in log and "Negotiated TLS1.3 group: X25519MLKEM768" in log
-        signature = next((text for text in ("mldsa44", "mldsa65", "ecdsa_secp384r1_sha384")
-                          if text.lower() in log.lower()), "not identified")
-        return {
-            "profile": profile,
-            "label": label,
-            "status": "success" if succeeded else "failed",
-            "summary": "TLS 1.3 connection established with hybrid X25519MLKEM768 key exchange."
-                      if succeeded else "The probe did not establish the expected connection.",
-            "identity": signature,
-            "log": "\n".join(
-                line for line in log.splitlines()
-                if any(marker in line for marker in (
-                    "Handshake", "Certificate chain", "CONNECTION ESTABLISHED",
-                    "Protocol version", "Ciphersuite", "Peer certificate",
-                    "Signature type", "Negotiated TLS1.3 group",
-                    "Verification error", "DONE"
-                ))
-            ) or log[-12000:],
-        }
+class ProbeRateLimited(Exception):
+    pass
+
+
+def run_probe(profile, client_ip):
     if profile not in PROBE_PROFILES:
         raise ValueError("Unsupported probe profile")
-    sni, label = PROBE_PROFILES[profile]
     if not re.fullmatch(r"[A-Za-z0-9.-]+", PROBE_SERVICE):
         raise RuntimeError("QPROTECT_PROBE_SERVICE must be a DNS service name")
-    job_name = f"qprotect-probe-{profile}-{secrets.token_hex(3)}"
-    command = (
-        "env OPENSSL_CONF=/opt/openssl-3.5.9/ssl/openssl.cnf "
-        "LD_LIBRARY_PATH=/opt/openssl-3.5.9/lib64 "
-        "/opt/openssl-3.5.9/bin/openssl s_client -brief -msg "
-        f"-connect {PROBE_SERVICE}:8443 "
-        f"-servername {sni} -tls1_3 -groups X25519MLKEM768 </dev/null"
-    )
-    job = {
-        "apiVersion": "batch/v1",
-        "kind": "Job",
-        "metadata": {"name": job_name, "namespace": NAMESPACE},
-        "spec": {
-            "backoffLimit": 0,
-            "ttlSecondsAfterFinished": 300,
-            "template": {
-                "metadata": {"labels": {"app": "qprotect-dashboard-probe", "qprotect-probe": profile}},
-                "spec": {
-                    "restartPolicy": "Never",
-                    "containers": [{
-                        "name": "probe",
-                        "image": PROBE_IMAGE,
-                        "command": ["sh", "-lc", command],
-                    }],
-                },
-            },
-        },
-    }
-    k8s_request(f"/apis/batch/v1/namespaces/{NAMESPACE}/jobs", "POST", job)
-    pod_name = None
-    log = ""
-    for _ in range(30):
-        time.sleep(1)
-        pods = k8s_request(
-            f"/api/v1/namespaces/{NAMESPACE}/pods?"
-            f"labelSelector=job-name%3D{job_name}"
-        )
-        if pods.get("items"):
-            pod_name = pods["items"][0]["metadata"]["name"]
-            phase = pods["items"][0].get("status", {}).get("phase")
-            if phase in ("Succeeded", "Failed"):
-                try:
-                    base, context, headers = kubernetes_context()
-                    request = urllib.request.Request(
-                        base + f"/api/v1/namespaces/{NAMESPACE}/pods/{pod_name}/log",
-                        headers=headers,
-                    )
-                    with urllib.request.urlopen(request, context=context, timeout=10) as response:
-                        log = response.read().decode(errors="replace")
-                except Exception as error:
-                    log = f"Unable to read probe log: {error}"
-                break
+    try:
+        port = int(PROBE_PORT)
+    except ValueError as error:
+        raise RuntimeError("QPROTECT_PROBE_PORT must be a valid TCP port") from error
+    if not 1 <= port <= 65535:
+        raise RuntimeError("QPROTECT_PROBE_PORT must be a valid TCP port")
+    sni, label = PROBE_PROFILES[profile]
+    now = time.monotonic()
+    with PROBE_LOCK:
+        is_new_client = client_ip not in PROBE_TIMES
+        previous = PROBE_TIMES.get(client_ip, 0)
+        if now - previous < 15:
+            raise ProbeRateLimited()
+        if len(PROBE_TIMES) >= 1024:
+            for address, timestamp in list(PROBE_TIMES.items()):
+                if now - timestamp > 60:
+                    PROBE_TIMES.pop(address, None)
+        if is_new_client and len(PROBE_TIMES) >= 1024:
+            raise ProbeRateLimited()
+        PROBE_TIMES[client_ip] = now
+    if not PROBE_SLOTS.acquire(blocking=False):
+        raise ProbeRateLimited()
+    openssl = "/opt/openssl-3.5.9/bin/openssl"
+    if not os.path.exists(openssl):
+        PROBE_SLOTS.release()
+        return {"profile": profile, "label": label, "status": "unavailable",
+                "summary": "The dashboard image does not contain the PQC-capable OpenSSL probe."}
+    env = os.environ.copy()
+    env.update({
+        "OPENSSL_CONF": "/opt/openssl-3.5.9/ssl/openssl.cnf",
+        "OPENSSL_MODULES": "/opt/openssl-3.5.9/lib64/ossl-modules",
+        "LD_LIBRARY_PATH": "/opt/openssl-3.5.9/lib64",
+    })
+    command = [
+        openssl, "s_client", "-brief", "-msg", "-connect", f"{PROBE_SERVICE}:{port}",
+        "-servername", sni, "-tls1_3", "-groups", "X25519MLKEM768",
+    ]
+    try:
+        completed = subprocess.run(command, input="", text=True, capture_output=True,
+                                   timeout=20, env=env)
+        log = (completed.stdout + "\n" + completed.stderr).strip()
+    except Exception as error:
+        LOGGER.exception("TLS probe failed")
+        log = type(error).__name__
+    finally:
+        PROBE_SLOTS.release()
     succeeded = "CONNECTION ESTABLISHED" in log and "Negotiated TLS1.3 group: X25519MLKEM768" in log
     signature = next((text for text in ("mldsa44", "mldsa65", "ecdsa_secp384r1_sha384")
                       if text.lower() in log.lower()), "not identified")
+    lines = [line for line in log.splitlines()
+             if any(marker in line for marker in (
+                 "Handshake", "Certificate chain", "CONNECTION ESTABLISHED",
+                 "Protocol version", "Ciphersuite", "Peer certificate", "Signature type",
+                 "Negotiated TLS1.3 group", "Verification error", "DONE"))]
     return {
         "profile": profile,
         "label": label,
@@ -305,18 +268,17 @@ def run_probe(profile):
         "summary": "TLS 1.3 connection established with hybrid X25519MLKEM768 key exchange."
                   if succeeded else "The probe did not establish the expected connection.",
         "identity": signature,
-        "log": "\n".join(
-            line for line in log.splitlines()
-            if any(marker in line for marker in (
-                "Handshake", "Certificate chain", "CONNECTION ESTABLISHED",
-                "Protocol version", "Ciphersuite", "Peer certificate",
-                "Signature type", "Negotiated TLS1.3 group",
-                "Verification error", "DONE"
-            ))
-        ) or log[-12000:],
+        "log": "\n".join(lines)[:12000],
     }
 
 class Handler(BaseHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header("Strict-Transport-Security", "max-age=31536000")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        super().end_headers()
+
     def authorized(self):
         if not DASHBOARD_USERNAME or not DASHBOARD_PASSWORD:
             return False
@@ -340,7 +302,10 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("Invalid Content-Length") from error
         if length < 0 or length > 4096:
             raise ValueError("Request body is too large")
-        return json.loads(self.rfile.read(length) or b"{}")
+        payload = json.loads(self.rfile.read(length) or b"{}")
+        if not isinstance(payload, dict):
+            raise ValueError("JSON request body must be an object")
+        return payload
 
     def require_auth(self):
         if self.authorized():
@@ -358,19 +323,23 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(data)))
+        if code == 429:
+            self.send_header("Retry-After", "15")
         self.end_headers()
         self.wfile.write(data)
 
     def do_GET(self):
         if not self.require_auth():
             return
-        if self.path == "/api/status":
+        path = urlsplit(self.path).path
+        if path == "/api/status":
             try:
                 self.send_json(200, status())
-            except Exception as error:
-                self.send_json(500, {"error": str(error)})
+            except Exception:
+                LOGGER.exception("Dashboard status request failed")
+                self.send_json(503, {"error": "dashboard status is unavailable"})
             return
-        page = "/" if self.path == "/" else self.path.lstrip("/")
+        page = "/" if path == "/" else path.lstrip("/")
         if page == "/":
             page = "index.html"
         elif page not in ("index.html", "control.html", "observation.html", "topology.html", "how-it-works.html", "styles.css"):
@@ -396,21 +365,30 @@ class Handler(BaseHTTPRequestHandler):
         if not self.same_origin():
             self.send_json(403, {"error": "same-origin request required"})
             return
-        if self.path == "/api/probe":
+        path = urlsplit(self.path).path
+        if path == "/api/probe":
             try:
                 body = self.read_json_body()
-                self.send_json(200, run_probe(body.get("profile")))
-            except (ValueError, RuntimeError, json.JSONDecodeError) as error:
-                self.send_json(400, {"error": str(error)})
+                self.send_json(200, run_probe(body.get("profile"), self.client_address[0]))
+            except ProbeRateLimited:
+                self.send_json(429, {"error": "probe rate limit reached"})
+            except ValueError:
+                self.send_json(400, {"error": "invalid probe request"})
+            except Exception:
+                LOGGER.exception("Dashboard probe request failed")
+                self.send_json(503, {"error": "probe is unavailable"})
             return
-        if self.path != "/api/control":
+        if path != "/api/control":
             self.send_json(404, {"error": "not found"})
             return
         try:
             body = self.read_json_body()
             self.send_json(200, apply_policy(body.get("policy")))
-        except (ValueError, RuntimeError, json.JSONDecodeError) as error:
-            self.send_json(400, {"error": str(error)})
+        except ValueError:
+            self.send_json(400, {"error": "invalid control request"})
+        except Exception:
+            LOGGER.exception("Dashboard policy update failed")
+            self.send_json(503, {"error": "policy update is unavailable"})
 
     def log_message(self, format, *args):
         return
@@ -418,4 +396,11 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     if not DASHBOARD_USERNAME or not DASHBOARD_PASSWORD:
         raise SystemExit("DASHBOARD_USERNAME and DASHBOARD_PASSWORD must be set")
-    ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+    if not DASHBOARD_TLS_CERT or not DASHBOARD_TLS_KEY:
+        raise SystemExit("DASHBOARD_TLS_CERT_FILE and DASHBOARD_TLS_KEY_FILE must be set")
+    server = ThreadingHTTPServer(("0.0.0.0", 8443), Handler)
+    tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
+    tls_context.load_cert_chain(DASHBOARD_TLS_CERT, DASHBOARD_TLS_KEY)
+    server.socket = tls_context.wrap_socket(server.socket, server_side=True)
+    server.serve_forever()

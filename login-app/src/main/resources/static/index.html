@@ -15,8 +15,8 @@
   <h1>QProtect LoginApp</h1>
   <p>Browser transport is terminated by QProtect. This page cannot reliably report the negotiated TLS KEX group.</p>
   <form id="login" method="post" action="/api/login" enctype="application/x-www-form-urlencoded">
-    <label>Username <input name="username" value="demo" required></label>
-    <label>Password <input name="password" type="password" value="demo" required></label>
+    <label>Username <input name="username" autocomplete="username" required></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
     <button type="submit">Sign in</button>
   </form>
   <h2>Login result</h2>

@@ -1,11 +1,11 @@
 # syntax=docker/dockerfile:1
 
-ARG UBI_BUILDER=registry.access.redhat.com/ubi9/ubi
-ARG UBI_RUNTIME=registry.access.redhat.com/ubi9/ubi-minimal
+ARG UBI_BUILDER=registry.access.redhat.com/ubi9/ubi@sha256:dec374e05cc13ebbc0975c9f521f3db6942d27f8ccdf06b180160490eef8bdbc
+ARG UBI_RUNTIME=registry.access.redhat.com/ubi9/ubi-minimal@sha256:34880b64c07f28f64d95737f82f891516de9a3b43583f39970f7bf8e4cfa48b7
 
 FROM ${UBI_BUILDER} AS builder
-ARG OPENSSL_SHA256
-ARG OPENRESTY_SHA256
+ARG OPENSSL_SHA256=603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
+ARG OPENRESTY_SHA256=74f076f7e364b2a99a6c5f9bb531c27610c78985abe956b442b192a2295f7548
 ARG OPENSSL_VERSION=3.5.9
 ARG OPENRESTY_VERSION=1.27.1.2
 ARG QPROTECT_BUILD_PROFILE=baseline
@@ -79,7 +79,7 @@ RUN microdnf install -y --setopt=install_weak_deps=0 ca-certificates pcre zlib c
 COPY --from=builder /opt/openssl-${OPENSSL_VERSION} /opt/openssl-${OPENSSL_VERSION}
 COPY --from=builder /opt/openresty /opt/openresty
 
-ARG QPROTECT_BUILD_PROFILE
+ARG QPROTECT_BUILD_PROFILE=baseline
 COPY config/nginx/nginx.conf /opt/openresty/nginx/conf/nginx.conf.baseline
 COPY config/nginx/nginx.conf.hybrid /opt/openresty/nginx/conf/nginx.conf.hybrid
 COPY deploy/openshift/qprotect-full-pqc-nginx.conf /opt/openresty/nginx/conf/nginx.conf.full-pqc

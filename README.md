@@ -103,11 +103,10 @@ For the complete build and deployment choices, see the [deployment guide](docs/D
 <details>
 <summary><strong>Run the Docker hybrid smoke test</strong></summary>
 
-Requirements: Docker, `OPENSSL_SHA256`, and `OPENRESTY_SHA256` for the approved source archives.
+Requirements: Docker. Source archive versions and SHA-256 values are locked in
+`config/build-sources.env` and checked by CI.
 
 ```sh
-export OPENSSL_SHA256='<approved-openssl-sha256>'
-export OPENRESTY_SHA256='<approved-openresty-sha256>'
 ./tests/hybrid-smoke.sh
 ```
 
@@ -129,7 +128,9 @@ kubectl apply --dry-run=client -k deploy/openshift
 kubectl apply -k deploy/openshift
 ```
 
-Create the `qprotect-dashboard-auth` Secret before deploying the dashboard. The dashboard probe also needs a reachable QProtect image. See the [dashboard deployment instructions](qprotect-dashboard/README.md).
+Create the `qprotect-dashboard-auth` and `qprotect-dashboard-tls` Secrets
+before deploying the dashboard, and replace the Route destination CA bundle.
+See the [dashboard deployment instructions](qprotect-dashboard/README.md).
 
 </details>
 
@@ -138,16 +139,12 @@ Create the `qprotect-dashboard-auth` Secret before deploying the dashboard. The 
 
 The Spring Boot LoginApp demonstrates request forwarding and cookie handling through QProtect. After login it issues a short-lived ML-DSA-65 JWS in `HttpOnly`, `Secure`, `SameSite=Strict` cookies split into 3,000-character chunks. QProtect requires a valid session for application routes, checks the token issuer and audience, and verifies its signature and expiry before forwarding. Application requests without a valid cookie receive `401` (or redirect to sign-in for HTML navigation); only the sign-in page and script, `POST /api/login`, and `POST /api/logout` are available without a session. QProtect's local health and readiness probes remain available to platform checks. The workspace includes a **Log out** button that clears the session-cookie chunks and redirects to sign-in. LoginApp signs with the JDK's ML-DSA implementation and publishes its public keys at `/.well-known/jwks.json`; QProtect fetches and caches the JWKS over certificate-validated TLS and verifies in its native OpenResty module on the NGINX thread pool. No signer or verifier service is required. See the [LoginApp session configuration](login-app/README.md).
 
-```sh
-docker build -t qprotect-login-app ./login-app
-docker run --rm -p 127.0.0.1:8080:8080 qprotect-login-app
-```
-
-Open `http://localhost:8080/` and sign in with `demo/demo`. For transport evidence, use the PQC-capable client harness:
+Login credentials are supplied through environment variables; the repository
+does not include a usable demo account. The complete local proxy setup is in
+the [LoginApp guide](login-app/README.md). For transport evidence, use the
+PQC-capable client harness:
 
 ```sh
-export OPENSSL_SHA256='<approved-openssl-sha256>'
-export OPENRESTY_SHA256='<approved-openresty-sha256>'
 ./tests/login-app-smoke.sh
 ```
 

@@ -186,7 +186,10 @@ ngx_http_qp_mldsa_thread(void *data, ngx_log_t *log)
     ngx_http_qp_mldsa_ctx_t *ctx;
 
     ctx = *(ngx_http_qp_mldsa_ctx_t **) data;
-    if (ngx_http_qp_mldsa_verify(ctx) != NGX_OK) ctx->failed = 1;
+    if (ngx_http_qp_mldsa_verify(ctx) != NGX_OK) {
+        ctx->failed = 1;
+        ngx_log_error(NGX_LOG_ERR, log, 0, "ML-DSA session verifier backend failed");
+    }
     (void) log;
 }
 
@@ -213,29 +216,30 @@ ngx_http_qp_mldsa_verify(ngx_http_qp_mldsa_ctx_t *ctx)
     EVP_PKEY *key = NULL;
     EVP_MD_CTX *md_ctx = NULL;
     OSSL_PARAM params[2];
-    ngx_int_t result = NGX_ERROR;
+    ngx_int_t result = NGX_OK;
 
     first = ngx_strlchr(ctx->body, ctx->body + ctx->body_len, '\n');
-    if (first == NULL) return NGX_ERROR;
+    if (first == NULL) goto done;
     second = ngx_strlchr(first + 1, ctx->body + ctx->body_len, '\n');
-    if (second != NULL) return NGX_ERROR;
+    if (second != NULL) goto done;
     key_len = (size_t) (first - ctx->body);
     token_len = ctx->body_len - key_len - 1;
     if (token_len == 0 || token_len > 10000
         || ngx_http_qp_mldsa_decode(ctx->body, key_len,
-               ctx->public_key, QP_PUBLIC_KEY_LEN) != NGX_OK) return NGX_ERROR;
+               ctx->public_key, QP_PUBLIC_KEY_LEN) != NGX_OK) goto done;
 
     first++;
     second = ngx_strlchr(first, first + token_len, '.');
-    if (second == NULL) return NGX_ERROR;
+    if (second == NULL) goto done;
     third = ngx_strlchr(second + 1, first + token_len, '.');
-    if (third == NULL || ngx_strlchr(third + 1, first + token_len, '.') != NULL) return NGX_ERROR;
+    if (third == NULL || ngx_strlchr(third + 1, first + token_len, '.') != NULL) goto done;
     signing_len = (size_t) (third - first);
     signature_len = (size_t) (first + token_len - third - 1);
     if (signing_len == 0 || signature_len == 0
         || ngx_http_qp_mldsa_decode(third + 1, signature_len,
-               ctx->signature, QP_SIGNATURE_LEN) != NGX_OK) return NGX_ERROR;
+               ctx->signature, QP_SIGNATURE_LEN) != NGX_OK) goto done;
 
+    result = NGX_ERROR;
     key_ctx = EVP_PKEY_CTX_new_from_name(NULL, "ML-DSA-65", NULL);
     if (key_ctx == NULL || EVP_PKEY_fromdata_init(key_ctx) <= 0) goto done;
     params[0] = OSSL_PARAM_construct_octet_string(OSSL_PKEY_PARAM_PUB_KEY,
@@ -245,8 +249,13 @@ ngx_http_qp_mldsa_verify(ngx_http_qp_mldsa_ctx_t *ctx)
 
     md_ctx = EVP_MD_CTX_new();
     if (md_ctx == NULL || EVP_DigestVerifyInit(md_ctx, NULL, NULL, NULL, key) <= 0) goto done;
-    if (EVP_DigestVerify(md_ctx, ctx->signature, QP_SIGNATURE_LEN, first, signing_len) == 1) {
-        ctx->valid = 1;
+    {
+        int verify_result = EVP_DigestVerify(md_ctx, ctx->signature,
+            QP_SIGNATURE_LEN, first, signing_len);
+        if (verify_result < 0) goto done;
+        if (verify_result == 1) {
+            ctx->valid = 1;
+        }
     }
     result = NGX_OK;
 

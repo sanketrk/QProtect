@@ -12,24 +12,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Check NGINX proxy authorization hooks
         run: python3 scripts/check-nginx-proxy-auth.py
 
-      - name: Download pinned sources
-        run: |
-          curl -fL --retry 3 \
-            "https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz" \
-            -o /tmp/openssl-3.5.9.tar.gz
-          curl -fL --retry 3 \
-            "https://openresty.org/download/openresty-1.27.1.2.tar.gz" \
-            -o /tmp/openresty-1.27.1.2.tar.gz
+      - name: Check build dependency pins
+        run: python3 scripts/check-build-pins.py
 
-      - name: Compute source checksums
+      - name: Load pinned source checksums
         run: |
-          echo "OPENSSL_SHA256=$(sha256sum /tmp/openssl-3.5.9.tar.gz | cut -d' ' -f1)" >> "$GITHUB_ENV"
-          echo "OPENRESTY_SHA256=$(sha256sum /tmp/openresty-1.27.1.2.tar.gz | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          cat config/build-sources.env >> "$GITHUB_ENV"
 
       - name: Run hybrid smoke test
         run: ./tests/hybrid-smoke.sh
@@ -38,7 +31,4 @@ jobs:
         run: ./tests/full-pqc-smoke.sh
 
       - name: Run LoginApp proxy smoke test
-        env:
-          OPENSSL_SHA256: ${{ env.OPENSSL_SHA256 }}
-          OPENRESTY_SHA256: ${{ env.OPENRESTY_SHA256 }}
         run: ./tests/login-app-smoke.sh
