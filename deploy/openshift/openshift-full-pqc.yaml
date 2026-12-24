@@ -49,6 +49,9 @@ spec:
             - name: mldsa65
               mountPath: /etc/nginx/certs/mldsa65
               readOnly: true
+            - name: internal-ca
+              mountPath: /etc/nginx/certs/internal-ca
+              readOnly: true
             - name: nginx-logs
               mountPath: /opt/openresty/nginx/logs
             - name: tmp
@@ -68,6 +71,9 @@ spec:
         - name: mldsa65
           secret:
             secretName: qprotect-mldsa65
+        - name: internal-ca
+          secret:
+            secretName: qprotect-internal-ca
         - name: nginx-logs
           emptyDir: {}
         - name: tmp

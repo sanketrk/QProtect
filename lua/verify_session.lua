@@ -14,6 +14,11 @@ local function public_request()
         and (method == "GET" or method == "HEAD") then
         return true
     end
+    -- This URI is only reachable through ngx.location.capture from this file;
+    -- Nginx's `internal` directive rejects browser requests to it.
+    if uri == "/_qprotect_jwks" and method == "GET" then return true end
+    if uri == "/stub_status" and (method == "GET" or method == "HEAD")
+        and ngx.var.remote_addr == "127.0.0.1" then return true end
     return (uri == "/api/login" or uri == "/api/logout") and method == "POST"
 end
 
@@ -21,6 +26,7 @@ end
 -- native verifier or the upstream service.
 ngx.req.clear_header("X-QProtect-MLDSA-Public")
 ngx.req.clear_header("X-QProtect-MLDSA-Token")
+ngx.var.qprotect_session_decision = ""
 
 local function b64url_decode(value)
     if type(value) ~= "string" or not value:match("^[A-Za-z0-9_-]*$") then
@@ -153,10 +159,14 @@ local function verify_mldsa65(signature, kid, token)
     if not encoded_public then return false end
     ngx.req.set_header("X-QProtect-MLDSA-Public", encoded_public)
     ngx.req.set_header("X-QProtect-MLDSA-Token", token)
+    ngx.var.qprotect_session_decision = "verified"
     return true
 end
 
-if public_request() then return end
+if public_request() then
+    ngx.var.qprotect_session_decision = "public"
+    return
+end
 
 local token, has_session_cookie = read_session_cookie()
 if not has_session_cookie then return reject() end

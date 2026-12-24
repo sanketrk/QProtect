@@ -26,8 +26,8 @@ values as text.
 
 The dashboard requires HTTP Basic credentials for every page and API endpoint.
 POST requests must also include a same-origin `Origin` header. Create the
-namespace Secret before applying the dashboard manifest; use a unique password
-and store the Secret through your cluster's normal secret-management process.
+namespace Secret before applying the Kustomize base; use a unique password and
+store the Secret through your cluster's normal secret-management process.
 
 The Route uses edge TLS, so credentials travel to the cluster over HTTPS. Do
 not expose the Service directly outside the cluster. The dashboard Service
@@ -39,15 +39,19 @@ replaced with a reachable image).
 
 Build and push the dashboard image, then replace
 `registry.example.invalid/qprotect-dashboard:CHANGE_ME` in
-`deploy/openshift/qprotect-dashboard.yaml` and apply:
+`deploy/openshift/qprotect-dashboard.yaml` and apply the Kustomize base:
 
 ```sh
 kubectl create secret generic qprotect-dashboard-auth \
   --from-literal=username='operator' \
   --from-literal=password='<choose-a-unique-password>'
-kubectl apply -f deploy/openshift/openshift-full-pqc.yaml
-kubectl apply -f deploy/openshift/qprotect-dashboard.yaml
+kubectl apply -k deploy/openshift
 ```
+
+The Kustomize base generates `qprotect-dashboard-config` from
+`deploy/openshift/qprotect-full-pqc-nginx.conf`, the same NGINX config copied
+into the full-PQC image. The NGINX deployment also needs the
+`qprotect-internal-ca` Secret containing `ca.crt` for verified upstream TLS.
 
 The dashboard is exposed as a ClusterIP Service and an OpenShift edge Route.
 The route is protected by the dashboard's required Basic credentials.
