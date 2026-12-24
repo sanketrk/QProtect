@@ -25,10 +25,12 @@ values as text.
 
 ## Access protection
 
-The dashboard requires HTTP Basic credentials for every page and API endpoint.
-POST requests must also include a same-origin `Origin` header. Create the
-namespace Secret before applying the Kustomize base; use a unique password and
-store the Secret through your cluster's normal secret-management process.
+The OpenShift dashboard requires HTTP Basic credentials for every page and API
+endpoint. POST requests must also include a same-origin `Origin` header.
+Create the namespace Secret before applying the Kustomize base; use a unique
+password and store the Secret through your cluster's normal secret-management
+process. Local demo mode skips dashboard authentication and should stay bound
+to loopback.
 
 The Route uses re-encrypt TLS, so credentials travel over HTTPS from the
 browser through the router to the dashboard pod. Create the

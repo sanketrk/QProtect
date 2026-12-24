@@ -270,6 +270,8 @@ class Handler(BaseHTTPRequestHandler):
         super().end_headers()
 
     def authorized(self):
+        if LOCAL_MODE:
+            return True
         if not DASHBOARD_USERNAME or not DASHBOARD_PASSWORD:
             return False
         authorization = self.headers.get("Authorization", "")
@@ -432,7 +434,7 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
             self.worker_slots.release()
 
 if __name__ == "__main__":
-    if not DASHBOARD_USERNAME or not DASHBOARD_PASSWORD:
+    if not LOCAL_MODE and (not DASHBOARD_USERNAME or not DASHBOARD_PASSWORD):
         raise SystemExit("DASHBOARD_USERNAME and DASHBOARD_PASSWORD must be set")
     if not DASHBOARD_TLS_CERT or not DASHBOARD_TLS_KEY:
         raise SystemExit("DASHBOARD_TLS_CERT_FILE and DASHBOARD_TLS_KEY_FILE must be set")
