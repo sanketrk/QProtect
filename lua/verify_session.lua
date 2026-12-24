@@ -38,7 +38,13 @@ local function b64url_decode(value)
     return ngx.decode_base64(standard)
 end
 
-local function reject()
+local function reject(reason)
+    local logs = ngx.shared.qprotect_auth_failure_logs
+    local client_ip = ngx.var.remote_addr or "unknown"
+    if logs and logs:add("auth:" .. client_ip, true, 60) then
+        ngx.log(ngx.WARN, "session authorization rejected client=", client_ip,
+            " reason=", reason or "invalid_session")
+    end
     local accept = ngx.var.http_accept or ""
     if accept:find("text/html", 1, true) then
         return ngx.redirect("/index.html", ngx.HTTP_MOVED_TEMPORARILY)
@@ -83,6 +89,11 @@ local function enforce_verify_failure_limit()
     local key = "verify:" .. (ngx.var.binary_remote_addr or ngx.var.remote_addr)
     local failures = limits:get(key) or 0
     if failures >= 30 then
+        local logs = ngx.shared.qprotect_auth_failure_logs
+        local client_ip = ngx.var.remote_addr or "unknown"
+        if logs and logs:add("verify-limit:" .. client_ip, true, 60) then
+            ngx.log(ngx.WARN, "session verifier rate-limited client=", client_ip)
+        end
         ngx.header["Retry-After"] = "60"
         ngx.header.content_type = "application/json"
         ngx.say('{"error":"too many invalid session signatures"}')
@@ -206,6 +217,25 @@ local function verify_mldsa65(signature, kid, token)
     -- expiry handles rotation, so attacker-chosen IDs cannot trigger JWKS I/O.
     local encoded_public = keys[kid]
     if not encoded_public then return false end
+    local inflight = ngx.shared.qprotect_verify_inflight
+    if not inflight then return nil, "unavailable" end
+    local client_key = "inflight:" .. (ngx.var.binary_remote_addr or ngx.var.remote_addr)
+    local count, err = inflight:incr(client_key, 1, 0, 60)
+    if not count then
+        ngx.log(ngx.ERR, "could not reserve native verifier slot: ", err or "unknown")
+        return nil, "unavailable"
+    end
+    inflight:expire(client_key, 60)
+    if count > 2 then
+        inflight:incr(client_key, -1)
+        local logs = ngx.shared.qprotect_auth_failure_logs
+        local client_ip = ngx.var.remote_addr or "unknown"
+        if logs and logs:add("verify-concurrency:" .. client_ip, true, 60) then
+            ngx.log(ngx.WARN, "session verifier concurrency limit reached client=", client_ip)
+        end
+        return nil, "limited"
+    end
+    ngx.ctx.qprotect_verify_slot = client_key
     ngx.req.set_header("X-QProtect-MLDSA-Public", encoded_public)
     ngx.req.set_header("X-QProtect-MLDSA-Token", token)
     ngx.var.qprotect_session_decision = "verified"
@@ -222,13 +252,13 @@ if public_request() then
 end
 
 local token, has_session_cookie = read_session_cookie()
-if not has_session_cookie then return reject() end
-if not token or #token > chunk_size * max_chunks then return reject() end
+if not has_session_cookie then return reject("missing_session") end
+if not token or #token > chunk_size * max_chunks then return reject("malformed_session") end
 
 local first_dot = token:find(".", 1, true)
 local second_dot = first_dot and token:find(".", first_dot + 1, true)
 if not first_dot or not second_dot or token:find(".", second_dot + 1, true) then
-    return reject()
+    return reject("malformed_jws")
 end
 
 local encoded_header = token:sub(1, first_dot - 1)
@@ -237,7 +267,7 @@ local encoded_signature = token:sub(second_dot + 1)
 local header_json = b64url_decode(encoded_header)
 local payload_json = b64url_decode(encoded_payload)
 local signature = b64url_decode(encoded_signature)
-if not header_json or not payload_json or not signature then return reject() end
+if not header_json or not payload_json or not signature then return reject("malformed_jws") end
 
 local header = cjson.decode(header_json)
 local payload = cjson.decode(payload_json)
@@ -249,7 +279,7 @@ if type(header) ~= "table" or header.alg ~= algorithm or header.typ ~= "JWT"
     or payload.iat > now + 30 or payload.iat < now - 900
     or payload.exp <= now or payload.exp - payload.iat > 900
     or (payload.nbf ~= nil and (type(payload.nbf) ~= "number" or payload.nbf > now + 30)) then
-    return reject()
+    return reject("invalid_claims")
 end
 
 local allowed = enforce_verify_failure_limit()
@@ -260,6 +290,12 @@ if status == "unavailable" then
     ngx.say('{"error":"session verification unavailable"}')
     return ngx.exit(ngx.HTTP_SERVICE_UNAVAILABLE)
 end
-if not verified then return reject() end
+if status == "limited" then
+    ngx.header["Retry-After"] = "1"
+    ngx.header.content_type = "application/json"
+    ngx.say('{"error":"too many concurrent session verifications"}')
+    return ngx.exit(429)
+end
+if not verified then return reject("unknown_or_invalid_key") end
 
 ngx.ctx.qprotect_session_subject = payload.sub

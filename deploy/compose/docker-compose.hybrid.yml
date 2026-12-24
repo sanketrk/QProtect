@@ -1,6 +1,7 @@
 services:
   qprotect:
     image: qprotect:hybrid
+    pull_policy: never
     ports:
       - "8443:8443"
     volumes:
@@ -12,6 +13,7 @@ services:
 
   qprotect-upstream:
     image: qprotect:hybrid
+    pull_policy: never
     command:
       - /opt/openssl-3.5.9/bin/openssl
       - s_server

@@ -45,6 +45,10 @@ def main() -> int:
         source = path.read_text()
         if 'lua_shared_dict qprotect_verify_failures' not in source:
             errors.append(f"{path}: missing per-IP verifier failure counter")
+        if 'lua_shared_dict qprotect_verify_inflight' not in source:
+            errors.append(f"{path}: missing atomic per-IP verifier in-flight counter")
+        if 'lua_shared_dict qprotect_auth_failure_logs' not in source:
+            errors.append(f"{path}: auth failures are not rate-limited for logging")
         if 'log_by_lua_file /opt/openresty/nginx/lua/record_verify_failure.lua;' not in source:
             errors.append(f"{path}: native verification failures are not recorded")
     lua = Path("lua/verify_session.lua").read_text()
@@ -58,6 +62,12 @@ def main() -> int:
         errors.append("native verifier result is not exposed to the failure counter")
     if 'ngx.var.qprotect_mldsa_result ~= "invalid"' not in failure_log:
         errors.append("native verification failures are not counted by client IP")
+    if 'inflight:incr(client_key, 1, 0, 60)' not in lua or 'return nil, "limited"' not in lua:
+        errors.append("native verifier work must reserve a bounded per-IP slot before dispatch")
+    if 'inflight:incr(slot_key, -1)' not in failure_log:
+        errors.append("native verifier in-flight reservations are not released")
+    if 'logs:add("auth:" .. client_ip, true, 60)' not in lua:
+        errors.append("Lua authorization failures are not sampled into logs")
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1

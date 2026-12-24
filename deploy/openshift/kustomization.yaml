@@ -5,6 +5,7 @@ namespace: qprotect
 
 resources:
   - login-app.yaml
+  - network-policies.yaml
   - openshift-full-pqc.yaml
   - qprotect-dashboard.yaml
 

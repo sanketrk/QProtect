@@ -39,6 +39,13 @@ def main() -> int:
     publish = (ROOT / ".github/workflows/container-publish.yml").read_text()
     if "qprotect-full-pqc@${pqc_digest}" not in publish:
         fail("dashboard build must consume the immutable full-PQC image digest")
+    workflow_permissions = publish.split("jobs:", 1)[0]
+    if re.search(r"(?m)^\s+packages:\s*write\s*$", workflow_permissions):
+        fail("packages:write must not be granted at workflow scope")
+    for job in ("qprotect", "login-app", "dashboard"):
+        match = re.search(rf"(?ms)^  {job}:\s*\n(.*?)(?=^  [a-z][a-z0-9-]*:\s*$|\Z)", publish)
+        if not match or "packages: write" not in match.group(1):
+            fail(f"publish job {job} must have its own packages:write permission")
 
     for workflow in (ROOT / ".github/workflows/ci.yml", ROOT / ".github/workflows/container-publish.yml"):
         for number, line in enumerate(workflow.read_text().splitlines(), 1):

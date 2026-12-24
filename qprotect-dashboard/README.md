@@ -1,7 +1,7 @@
 # QProtect Control and Observation Dashboard
 
-This dashboard is a separate OpenShift workload for controlling the full-PQC
-deployment's allowed TLS key-exchange policy and observing handshake results.
+This dashboard is a separate, read-only OpenShift workload for observing the
+full-PQC deployment's active TLS key-exchange policy and handshake results.
 
 The browser cannot reliably report the negotiated TLS key-exchange group. The
 dashboard reads Nginx access-log handshake variables (`$ssl_protocol`,
@@ -13,9 +13,10 @@ dashboard reads Nginx access-log handshake variables (`$ssl_protocol`,
 - `pqc-only`: `X25519MLKEM768`
 - `classical`: `prime256v1:secp384r1`
 
-The dashboard patches the `qprotect-dashboard-config` ConfigMap and triggers
-the `qprotect-full-pqc` deployment rollout. Arbitrary nginx configuration is
-not accepted.
+In OpenShift, the dashboard cannot change policy. Policy changes go through
+the deployment workflow, which updates the ConfigMap and rolls out QProtect.
+The local demo mode has an in-memory policy selector; it does not change a
+cluster deployment. Arbitrary NGINX configuration is not accepted.
 
 The observation view reads request, TLS, SNI, upstream, and timing fields from
 each QProtect pod's access log. Records are timestamp-sorted across pods;
@@ -87,12 +88,25 @@ Secret files containing private keys use mode `0440`. The manifests leave UID
 selection to OpenShift's namespace SCC and rely on OpenShift's standard root
 supplemental group, so the random non-root UID can read the group-only files.
 
+The Kustomize NetworkPolicies default-deny ingress in `qprotect`, allow the
+OpenShift ingress controllers to reach QProtect and the dashboard, allow the
+dashboard probe to reach QProtect, and allow only QProtect to reach LoginApp.
+They do not isolate egress, so the dashboard can still reach the Kubernetes API
+and cluster DNS. The observation API returns parsed records rather than raw pod
+log lines.
+
 The Kustomize base puts both workloads and the dashboard Role in a dedicated
 `qprotect` namespace. Create that namespace before its Secrets. In OpenShift,
 the dashboard ServiceAccount is read-only: it can inspect the named QProtect
-ConfigMap and Deployment and read pod logs only inside this namespace. Policy
-changes must go through the deployment workflow. Local mode keeps its in-memory
-profile selector for demonstrations.
+ConfigMap and Deployment and read pod logs in this namespace. Kubernetes RBAC
+cannot scope `pods/log` by pod label, so keep this deployment in a dedicated
+namespace and grant no other workloads access to sensitive logs. The API
+returns parsed observations rather than raw log lines. Policy changes must go
+through the deployment workflow. Local mode keeps its in-memory profile
+selector for demonstrations.
 
 The dashboard is exposed as a ClusterIP Service and an OpenShift re-encrypt
-Route. The route is protected by the dashboard's required Basic credentials.
+Route. Missing Basic credentials do not consume the bad-password budget, and a
+correct password remains accepted after bad attempts. The server caps worker
+threads and applies a request read timeout. The failure counter still uses the
+peer address seen by the pod, which may be shared by clients behind a router.
