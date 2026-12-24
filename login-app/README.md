@@ -57,7 +57,7 @@ Create the ML-DSA-65 signing key pair before starting the stack:
 ```sh
 export QPROTECT_SESSION_JWS_KEY_ID=login-session-65
 ./scripts/session-signing-key-bootstrap.sh
-docker compose -f docker-compose.prebuilt-hybrid.yml up -d --build
+docker compose -f deploy/compose/docker-compose.prebuilt-hybrid.yml up -d --build
 ```
 
 The session cookie is `HttpOnly`, `Secure`, and `SameSite=Strict`. This is a

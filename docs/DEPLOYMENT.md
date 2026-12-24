@@ -121,11 +121,11 @@ QProtect fetches and caches it for local native verification:
 ```sh
 export QPROTECT_SESSION_JWS_KEY_ID=login-session-65
 ./scripts/session-signing-key-bootstrap.sh
-docker compose -f docker-compose.prebuilt-hybrid.yml up -d --build
+docker compose -f deploy/compose/docker-compose.prebuilt-hybrid.yml up -d --build
 ```
 
 Open `https://localhost:9448` and sign in with `demo/demo`. Stop the stack with
-`docker compose -f docker-compose.prebuilt-hybrid.yml down`.
+`docker compose -f deploy/compose/docker-compose.prebuilt-hybrid.yml down`.
 
 For OpenShift, mount the ML-DSA key Secret read-only into LoginApp and
 configure `QPROTECT_SIGNING_KEYS` and `QPROTECT_SESSION_JWS_KEY_ID`. Create the

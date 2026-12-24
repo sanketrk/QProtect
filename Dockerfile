@@ -51,7 +51,7 @@ RUN wget -q "https://openresty.org/download/openresty-${OPENRESTY_VERSION}.tar.g
       --with-ld-opt="-L/opt/openssl-${OPENSSL_VERSION}/lib64 -Wl,-rpath,/opt/openssl-${OPENSSL_VERSION}/lib64" && \
     make -j"$(nproc)" && make install
 
-COPY openssl.cnf /opt/openssl-${OPENSSL_VERSION}/ssl/openssl.cnf
+COPY config/openssl/openssl.cnf /opt/openssl-${OPENSSL_VERSION}/ssl/openssl.cnf
 
 RUN printf '%s\n' \
       "/opt/openssl-${OPENSSL_VERSION}/lib64" \
@@ -80,9 +80,9 @@ COPY --from=builder /opt/openssl-${OPENSSL_VERSION} /opt/openssl-${OPENSSL_VERSI
 COPY --from=builder /opt/openresty /opt/openresty
 
 ARG QPROTECT_BUILD_PROFILE
-COPY nginx.conf /opt/openresty/nginx/conf/nginx.conf.baseline
-COPY nginx.conf.hybrid /opt/openresty/nginx/conf/nginx.conf.hybrid
-COPY nginx.conf.full-pqc /opt/openresty/nginx/conf/nginx.conf.full-pqc
+COPY config/nginx/nginx.conf /opt/openresty/nginx/conf/nginx.conf.baseline
+COPY config/nginx/nginx.conf.hybrid /opt/openresty/nginx/conf/nginx.conf.hybrid
+COPY config/nginx/nginx.conf.full-pqc /opt/openresty/nginx/conf/nginx.conf.full-pqc
 RUN if [ "${QPROTECT_BUILD_PROFILE}" = "hybrid" ]; then \
       cp /opt/openresty/nginx/conf/nginx.conf.hybrid /opt/openresty/nginx/conf/nginx.conf; \
     elif [ "${QPROTECT_BUILD_PROFILE}" = "baseline" ]; then \

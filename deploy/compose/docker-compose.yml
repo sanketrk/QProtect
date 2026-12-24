@@ -1,12 +1,12 @@
 services:
   qprotect:
     build:
-      context: .
+      context: ../..
     ports:
       - "${QPROTECT_HTTP_PORT:-8080}:80"
       - "${QPROTECT_HTTPS_PORT:-8443}:443"
     volumes:
-      - ./certs:/etc/qprotect/certs:ro
+      - ../../certs:/etc/qprotect/certs:ro
     environment:
       - QPROTECT_PQC_MODE=${QPROTECT_PQC_MODE:-off}
       - QPROTECT_UPSTREAM_HOST=${QPROTECT_UPSTREAM_HOST:-demo-upstream}

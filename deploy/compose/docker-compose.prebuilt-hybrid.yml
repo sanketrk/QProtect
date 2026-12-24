@@ -4,9 +4,9 @@ services:
     ports:
       - "9448:8443"
     volumes:
-      - ./prebuilt-certs/public-ecdsa:/etc/nginx/certs/public-ecdsa:ro
-      - ./internal-tls/ca:/etc/nginx/certs/internal-ca:ro
-      - ./prebuilt-certs/upstream-ca:/etc/nginx/certs/upstream-ca:ro
+      - ../../prebuilt-certs/public-ecdsa:/etc/nginx/certs/public-ecdsa:ro
+      - ../../internal-tls/ca:/etc/nginx/certs/internal-ca:ro
+      - ../../prebuilt-certs/upstream-ca:/etc/nginx/certs/upstream-ca:ro
     environment:
       QPROTECT_UPSTREAM_HOST: login-app
       QPROTECT_UPSTREAM_PORT: 8443
@@ -28,8 +28,8 @@ services:
       SERVER_SSL_KEY_STORE_PASSWORD: ${QPROTECT_LOCAL_TLS_PASSWORD:-qprotect-local-dev}
       JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/etc/qprotect/ca/truststore.p12 -Djavax.net.ssl.trustStorePassword=${QPROTECT_LOCAL_TLS_PASSWORD:-qprotect-local-dev}
     volumes:
-      - ./internal-tls/login-app:/etc/qprotect/tls:ro
-      - ./internal-tls/ca:/etc/qprotect/ca:ro
-      - ./session-signing-keys:/etc/qprotect/signing:ro
+      - ../../internal-tls/login-app:/etc/qprotect/tls:ro
+      - ../../internal-tls/ca:/etc/qprotect/ca:ro
+      - ../../session-signing-keys:/etc/qprotect/signing:ro
     expose:
       - "8443"
