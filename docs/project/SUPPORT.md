@@ -20,5 +20,5 @@ Do not represent "configuration accepted" as "PQC interoperability proven."
 
 ## Security
 
-Suspected vulnerabilities must follow [SECURITY.md](./SECURITY.md), not public
+Suspected vulnerabilities must follow [SECURITY.md](SECURITY.md), not public
 issues.
