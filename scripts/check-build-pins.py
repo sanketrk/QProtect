@@ -33,6 +33,13 @@ def main() -> int:
             if line.lstrip().startswith("FROM ") and "${" not in line and "@sha256:" not in line:
                 fail(f"{filename}:{number}: base image is not pinned by digest")
 
+    dashboard_dockerfile = (ROOT / "qprotect-dashboard/Dockerfile").read_text()
+    if not re.search(r"^ARG QPROTECT_PQC_IMAGE\s*$", dashboard_dockerfile, re.MULTILINE):
+        fail("dashboard source image must be supplied as an immutable build argument")
+    publish = (ROOT / ".github/workflows/container-publish.yml").read_text()
+    if "qprotect-full-pqc@${pqc_digest}" not in publish:
+        fail("dashboard build must consume the immutable full-PQC image digest")
+
     for workflow in (ROOT / ".github/workflows/ci.yml", ROOT / ".github/workflows/container-publish.yml"):
         for number, line in enumerate(workflow.read_text().splitlines(), 1):
             if re.match(r"\s*-\s*uses:\s*", line) and not re.search(r"@[0-9a-f]{40}(?:\s|$)", line):

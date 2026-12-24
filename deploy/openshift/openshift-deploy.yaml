@@ -12,6 +12,7 @@ spec:
       labels:
         app: qprotect
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         seccompProfile:
@@ -84,12 +85,15 @@ spec:
         - name: public-ecdsa
           secret:
             secretName: public-ecdsa
+            defaultMode: 0440
         - name: upstream-ca
           secret:
             secretName: qprotect-upstream-ca
+            defaultMode: 0440
         - name: internal-ca
           secret:
             secretName: qprotect-internal-ca
+            defaultMode: 0440
         - name: nginx-logs
           emptyDir: {}
         - name: client-body-temp

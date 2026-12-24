@@ -38,11 +38,12 @@ the Service Account no longer creates probe Jobs.
 
 ## Deployment
 
-The gated container publish workflow now publishes the dashboard image for
-`linux/amd64` and `linux/arm64` after its validation job and the QProtect image
-matrix succeed. Resolve that published image tag to its registry digest and
-replace `registry.example.invalid/qprotect-dashboard@sha256:CHANGE_ME` in
-`deploy/openshift/qprotect-dashboard.yaml` before applying the Kustomize base:
+The gated container publish workflow now publishes the QProtect, LoginApp, and
+dashboard images for `linux/amd64` and `linux/arm64` after validation succeeds.
+Resolve each published image tag to its registry digest and replace the image
+references in `deploy/openshift/openshift-full-pqc.yaml`,
+`deploy/openshift/login-app.yaml`, and `deploy/openshift/qprotect-dashboard.yaml`
+before applying the Kustomize base:
 
 ```sh
 kubectl create namespace qprotect
@@ -51,13 +52,40 @@ kubectl -n qprotect create secret generic qprotect-dashboard-auth \
   --from-literal=password='<choose-a-unique-password>'
 kubectl -n qprotect create secret tls qprotect-dashboard-tls \
   --cert=dashboard-tls.crt --key=dashboard-tls.key
+# Create qprotect-login-auth with your private username and bcrypt hash.
+kubectl -n qprotect create secret generic qprotect-login-auth \
+  --from-literal=username='<private-login-name>' \
+  --from-literal=passwordBcrypt="$DEMO_PASSWORD_BCRYPT"
+# Create qprotect-login-tls from the PKCS#12 keystore generated for DNS:login-app.
+kubectl -n qprotect create secret generic qprotect-login-tls \
+  --from-file=tls.p12=internal-tls/login-app/tls.p12 \
+  --from-literal=keyStorePassword="$QPROTECT_LOCAL_TLS_PASSWORD"
+# Create qprotect-classical, qprotect-mldsa44, qprotect-mldsa65,
+# qprotect-internal-ca, and qprotect-probe-ca from the deployment PKI.
+kubectl -n qprotect apply -f deploy/openshift/openshift-secrets.example.yaml
+# Create qprotect-login-signing from the generated ML-DSA-65 key pair:
+kubectl -n qprotect create secret generic qprotect-login-signing \
+  --from-file=private-key=session-signing-keys/login-session-65/ml_dsa_65.key \
+  --from-file=public-key=session-signing-keys/login-session-65/ml_dsa_65.pub
 kubectl apply -k deploy/openshift
 ```
+
+Apply the PKI Secret templates in `deploy/openshift/openshift-secrets.example.yaml`
+after replacing their placeholders. The Kustomize base includes the LoginApp
+Deployment and Service, and sets
+QProtect's verified upstream to `login-app:8443`. The LoginApp certificate in
+`qprotect-login-tls` must contain a keystore whose certificate has
+`DNS:login-app`; `qprotect-internal-ca` must trust its issuer.
 
 The Kustomize base generates `qprotect-dashboard-config` from
 `deploy/openshift/qprotect-full-pqc-nginx.conf`, the same NGINX config copied
 into the full-PQC image. The NGINX deployment also needs the
 `qprotect-internal-ca` Secret containing `ca.crt` for verified upstream TLS.
+The dashboard probe requires `qprotect-probe-ca` with the issuer CA for all
+three frontend certificates, and verifies certificate chains and hostnames.
+Secret files containing private keys use mode `0440`. The manifests leave UID
+selection to OpenShift's namespace SCC and rely on OpenShift's standard root
+supplemental group, so the random non-root UID can read the group-only files.
 
 The Kustomize base puts both workloads and the dashboard Role in a dedicated
 `qprotect` namespace. Create that namespace before its Secrets. In OpenShift,

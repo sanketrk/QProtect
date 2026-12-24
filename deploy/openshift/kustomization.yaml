@@ -4,6 +4,7 @@ kind: Kustomization
 namespace: qprotect
 
 resources:
+  - login-app.yaml
   - openshift-full-pqc.yaml
   - qprotect-dashboard.yaml
 

@@ -23,6 +23,9 @@ jobs:
       - name: Check dashboard RBAC scope
         run: python3 scripts/check-dashboard-rbac.py
 
+      - name: Check OpenShift wiring
+        run: python3 scripts/check-openshift-wiring.py
+
       - name: Load pinned source checksums
         run: |
           cat config/build-sources.env >> "$GITHUB_ENV"

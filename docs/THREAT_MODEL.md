@@ -11,6 +11,19 @@ completed independent assurance assessment.
 - proxy configuration, logs, and audit records;
 - release/build provenance and container supply chain.
 
+## Session bearer risk
+
+Session cookies are stateless ML-DSA-65 bearer tokens with a maximum lifetime
+of 15 minutes. Logout clears current chunked and legacy cookie names from the
+browser, but does not revoke a copied token. A stolen token remains valid until
+expiry. Immediate revocation requires shared state across all QProtect replicas
+and is not implemented in this deployment.
+
+Invalid ML-DSA signatures are counted per client address in each NGINX pod;
+after 30 failures in 60 seconds, that pod rejects further signature checks
+from the address for the remaining window. This limits single-source verifier
+saturation but is not a cross-replica or distributed rate limit.
+
 ## Trust boundaries
 
 1. Internet or network clients to QProtect.

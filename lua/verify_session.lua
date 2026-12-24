@@ -17,8 +17,6 @@ local function public_request()
     -- This URI is only reachable through ngx.location.capture from this file;
     -- Nginx's `internal` directive rejects browser requests to it.
     if uri == "/_qprotect_jwks" and method == "GET" then return true end
-    if uri == "/stub_status" and (method == "GET" or method == "HEAD")
-        and ngx.var.remote_addr == "127.0.0.1" then return true end
     return (uri == "/api/login" or uri == "/api/logout") and method == "POST"
 end
 
@@ -27,6 +25,7 @@ end
 ngx.req.clear_header("X-QProtect-MLDSA-Public")
 ngx.req.clear_header("X-QProtect-MLDSA-Token")
 ngx.var.qprotect_session_decision = ""
+ngx.var.qprotect_mldsa_result = ""
 
 local function b64url_decode(value)
     if type(value) ~= "string" or not value:match("^[A-Za-z0-9_-]*$") then
@@ -69,6 +68,24 @@ local function rate_limit_login()
         ngx.status = 429
         ngx.header.content_type = "application/json"
         ngx.say('{"error":"too many login attempts"}')
+        return ngx.exit(429)
+    end
+    return true
+end
+
+local function enforce_verify_failure_limit()
+    local limits = ngx.shared.qprotect_verify_failures
+    if not limits then
+        ngx.log(ngx.ERR, "verification failure-limit dictionary is unavailable")
+        ngx.status = ngx.HTTP_SERVICE_UNAVAILABLE
+        return ngx.exit(ngx.HTTP_SERVICE_UNAVAILABLE)
+    end
+    local key = "verify:" .. (ngx.var.binary_remote_addr or ngx.var.remote_addr)
+    local failures = limits:get(key) or 0
+    if failures >= 30 then
+        ngx.header["Retry-After"] = "60"
+        ngx.header.content_type = "application/json"
+        ngx.say('{"error":"too many invalid session signatures"}')
         return ngx.exit(429)
     end
     return true
@@ -185,18 +202,8 @@ local function verify_mldsa65(signature, kid, token)
         ngx.log(ngx.ERR, "could not retrieve a valid session JWKS")
         return nil, "unavailable"
     end
-    if keys[kid] == nil then
-        -- Unknown key IDs can indicate rotation. Throttle refreshes across workers.
-        if cache:add("refresh-lock", true, 30) then
-            local refreshed = fetch_jwks()
-            -- A transient JWKS failure must not discard still-usable cached keys.
-            if refreshed then keys = refreshed end
-        else
-            ngx.sleep(0.01)
-            encoded = cache:get("keys")
-            keys = encoded and cjson.decode(encoded) or keys
-        end
-    end
+    -- An unknown kid is rejected without a network refresh. Normal cache
+    -- expiry handles rotation, so attacker-chosen IDs cannot trigger JWKS I/O.
     local encoded_public = keys[kid]
     if not encoded_public then return false end
     ngx.req.set_header("X-QProtect-MLDSA-Public", encoded_public)
@@ -245,6 +252,8 @@ if type(header) ~= "table" or header.alg ~= algorithm or header.typ ~= "JWT"
     return reject()
 end
 
+local allowed = enforce_verify_failure_limit()
+if allowed ~= true then return allowed end
 local verified, status = verify_mldsa65(signature, header.kid, token)
 if status == "unavailable" then
     ngx.status = ngx.HTTP_SERVICE_UNAVAILABLE

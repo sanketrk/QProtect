@@ -4,7 +4,9 @@ services:
     ports:
       - "8443:8443"
     volumes:
-      - ../../test-certs/public-ecdsa:/etc/nginx/certs/public-ecdsa:ro
+      - ../../prebuilt-certs/public-ecdsa:/etc/nginx/certs/public-ecdsa:ro
+      - ../../prebuilt-certs/upstream-ca:/etc/nginx/certs/upstream-ca:ro
+      - ../../prebuilt-certs/upstream-ca:/etc/nginx/certs/internal-ca:ro
     depends_on:
       - qprotect-upstream
 
@@ -24,4 +26,4 @@ services:
       - X25519MLKEM768
       - -www
     volumes:
-      - ../../test-certs/public-ecdsa:/etc/nginx/certs/public-ecdsa:ro
+      - ../../prebuilt-certs/public-ecdsa:/etc/nginx/certs/public-ecdsa:ro
