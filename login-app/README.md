@@ -5,9 +5,13 @@ Browser-facing test application for QProtect.
 The demo login issues a short-lived JWS in `HttpOnly`, `Secure`, `SameSite=Strict`
 cookies. Tokens are split into 3,000-character chunks named
 `QPROTECT_SESSION_MLDSA65_0`, `QPROTECT_SESSION_MLDSA65_1`, and so on. QProtect
-requires contiguous, unique chunks, reassembles the token, verifies it, and
-only then forwards the request. LoginApp
-also reassembles and validates it for `/api/session`.
+requires contiguous, unique chunks, reassembles the token, checks its issuer
+and audience, verifies it, and only then forwards protected requests. Requests
+without a valid cookie receive `401` (or redirect to the sign-in page for HTML
+navigation). Only the sign-in page and script, `POST /api/login`, and
+`POST /api/logout` are available without a session for application traffic;
+QProtect's local health/readiness probes remain available to platform checks.
+LoginApp also validates the token for `/api/session`.
 The workspace **Log out** button calls `POST /api/logout`, which expires the
 ML-DSA cookie chunks and returns the browser to the sign-in page.
 
