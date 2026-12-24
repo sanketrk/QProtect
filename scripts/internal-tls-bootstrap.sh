@@ -43,9 +43,9 @@ issue_cert login-app login-app
 docker run --rm -v "${tls_dir}/ca:/tls" eclipse-temurin:25-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a \
   keytool -importcert -noprompt -storetype PKCS12 -keystore /tls/truststore.p12 \
   -storepass "${password}" -alias qprotect-local-ca -file /tls/ca.crt >/dev/null 2>&1
-docker run --rm --user 0 -v "${tls_dir}/login-app:/keys" --entrypoint sh qprotect:hybrid \
+docker run --pull=never --rm --user 0 -v "${tls_dir}/login-app:/keys" --entrypoint sh qprotect:hybrid \
   -c 'chown 1001:0 /keys/tls.p12'
-docker run --rm --user 0 -v "${tls_dir}/ca:/keys" --entrypoint sh qprotect:hybrid \
+docker run --pull=never --rm --user 0 -v "${tls_dir}/ca:/keys" --entrypoint sh qprotect:hybrid \
   -c 'chown 1001:1001 /keys/truststore.p12'
 chmod 700 "${tls_dir}/ca-private"
 chmod 755 "${tls_dir}/login-app"

@@ -16,18 +16,18 @@ if [[ -e "${key_dir}/ml_dsa_65.key" || -e "${key_dir}/ml_dsa_65.pub" ]]; then
   exit 1
 fi
 
-docker run --rm --user 0 \
+docker run --pull=never --rm --user 0 \
   -v "${key_dir}:/keys" \
   --entrypoint /opt/openssl-3.5.9/bin/openssl \
   qprotect:hybrid genpkey -algorithm ML-DSA-65 -out /keys/ml_dsa_65.key
 
-docker run --rm --user 0 \
+docker run --pull=never --rm --user 0 \
   -v "${key_dir}:/keys" \
   --entrypoint /opt/openssl-3.5.9/bin/openssl \
   qprotect:hybrid pkey -in /keys/ml_dsa_65.key -pubout -out /keys/ml_dsa_65.pub
 
 # The local LoginApp runs as UID 1001. Keep the private key owner-readable only.
-docker run --rm --user 0 -v "${key_dir}:/keys" --entrypoint sh qprotect:hybrid \
+docker run --pull=never --rm --user 0 -v "${key_dir}:/keys" --entrypoint sh qprotect:hybrid \
   -c 'chown 1001:0 /keys/ml_dsa_65.key'
 chmod 600 "${key_dir}/ml_dsa_65.key"
 chmod 644 "${key_dir}/ml_dsa_65.pub"

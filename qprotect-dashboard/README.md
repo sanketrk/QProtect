@@ -38,15 +38,18 @@ the Service Account no longer creates probe Jobs.
 
 ## Deployment
 
-Build and push the dashboard image, then replace
-`registry.example.invalid/qprotect-dashboard@sha256:CHANGE_ME` in
-`deploy/openshift/qprotect-dashboard.yaml` and apply the Kustomize base:
+The gated container publish workflow now publishes the dashboard image for
+`linux/amd64` and `linux/arm64` after its validation job and the QProtect image
+matrix succeed. Resolve that published image tag to its registry digest and
+replace `registry.example.invalid/qprotect-dashboard@sha256:CHANGE_ME` in
+`deploy/openshift/qprotect-dashboard.yaml` before applying the Kustomize base:
 
 ```sh
-kubectl create secret generic qprotect-dashboard-auth \
+kubectl create namespace qprotect
+kubectl -n qprotect create secret generic qprotect-dashboard-auth \
   --from-literal=username='operator' \
   --from-literal=password='<choose-a-unique-password>'
-kubectl create secret tls qprotect-dashboard-tls \
+kubectl -n qprotect create secret tls qprotect-dashboard-tls \
   --cert=dashboard-tls.crt --key=dashboard-tls.key
 kubectl apply -k deploy/openshift
 ```
@@ -55,6 +58,13 @@ The Kustomize base generates `qprotect-dashboard-config` from
 `deploy/openshift/qprotect-full-pqc-nginx.conf`, the same NGINX config copied
 into the full-PQC image. The NGINX deployment also needs the
 `qprotect-internal-ca` Secret containing `ca.crt` for verified upstream TLS.
+
+The Kustomize base puts both workloads and the dashboard Role in a dedicated
+`qprotect` namespace. Create that namespace before its Secrets. In OpenShift,
+the dashboard ServiceAccount is read-only: it can inspect the named QProtect
+ConfigMap and Deployment and read pod logs only inside this namespace. Policy
+changes must go through the deployment workflow. Local mode keeps its in-memory
+profile selector for demonstrations.
 
 The dashboard is exposed as a ClusterIP Service and an OpenShift re-encrypt
 Route. The route is protected by the dashboard's required Basic credentials.

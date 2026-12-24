@@ -38,6 +38,8 @@ PROBE_PROFILES = {
 }
 DASHBOARD_USERNAME = os.environ.get("DASHBOARD_USERNAME", "")
 DASHBOARD_PASSWORD = os.environ.get("DASHBOARD_PASSWORD", "")
+AUTH_LOCK = threading.Lock()
+AUTH_FAILURES = {}
 
 GROUP_POLICIES = {
     "pqc-hybrid": "X25519MLKEM768:prime256v1:secp384r1",
@@ -124,6 +126,7 @@ def status():
         return {
             "policy": LOCAL_POLICY,
             "curve": GROUP_POLICIES[LOCAL_POLICY],
+            "controlAvailable": True,
             "observations": sorted(observations, key=observation_time)[-50:],
             "logLines": raw_lines,
             "errors": errors,
@@ -137,6 +140,7 @@ def status():
     )
     records, raw_lines, errors = observations()
     return {"policy": policy, "curve": match.group(1).strip() if match else "unknown",
+            "controlAvailable": False,
             "observations": records, "logLines": raw_lines, "errors": errors}
 
 def observations():
@@ -174,29 +178,7 @@ def apply_policy(policy):
     if LOCAL_MODE:
         LOCAL_POLICY = policy
         return status()
-    config = get_config()
-    nginx = config.get("data", {}).get("nginx.conf", "")
-    nginx, count = re.subn(
-        r"\bssl_ecdh_curve\s+[^;]+;",
-        f"ssl_ecdh_curve {GROUP_POLICIES[policy]};",
-        nginx,
-        count=1,
-    )
-    if count != 1:
-        raise RuntimeError("Nginx configuration does not contain ssl_ecdh_curve")
-    config["data"]["nginx.conf"] = nginx
-    k8s_request(
-        f"/api/v1/namespaces/{NAMESPACE}/configmaps/{CONFIG_MAP}",
-        "PUT",
-        {"apiVersion": "v1", "kind": "ConfigMap", "metadata": config["metadata"], "data": config["data"]},
-    )
-    k8s_request(
-        f"/apis/apps/v1/namespaces/{NAMESPACE}/deployments/{DEPLOYMENT}",
-        "PATCH",
-        {"spec": {"template": {"metadata": {"annotations": {"qprotect.example/curve-policy": policy}}}}},
-        "application/strategic-merge-patch+json",
-    )
-    return status()
+    raise PermissionError("OpenShift policy changes must be applied through the deployment workflow")
 
 class ProbeRateLimited(Exception):
     pass
@@ -285,7 +267,22 @@ class Handler(BaseHTTPRequestHandler):
         expected = "Basic " + base64.b64encode(
             f"{DASHBOARD_USERNAME}:{DASHBOARD_PASSWORD}".encode()
         ).decode()
-        return hmac.compare_digest(self.headers.get("Authorization", ""), expected)
+        matched = hmac.compare_digest(self.headers.get("Authorization", ""), expected)
+        client_ip = self.client_address[0]
+        now = time.monotonic()
+        with AUTH_LOCK:
+            failures, started = AUTH_FAILURES.get(client_ip, (0, now))
+            if now - started >= 60:
+                failures, started = 0, now
+            if failures >= 10:
+                return False
+            if matched:
+                AUTH_FAILURES.pop(client_ip, None)
+                return True
+            if len(AUTH_FAILURES) >= 1024 and client_ip not in AUTH_FAILURES:
+                AUTH_FAILURES.clear()
+            AUTH_FAILURES[client_ip] = (failures + 1, started)
+            return False
 
     def same_origin(self):
         origin = self.headers.get("Origin", "")
@@ -384,6 +381,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = self.read_json_body()
             self.send_json(200, apply_policy(body.get("policy")))
+        except PermissionError:
+            self.send_json(403, {"error": "policy changes are managed by the deployment workflow"})
         except ValueError:
             self.send_json(400, {"error": "invalid control request"})
         except Exception:

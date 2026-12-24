@@ -132,9 +132,19 @@ ngx_http_qp_mldsa_access_handler(ngx_http_request_t *r)
 
     pool = ngx_thread_pool_get((ngx_cycle_t *) ngx_cycle,
                                &ngx_http_qp_mldsa_pool_name);
-    if (pool == NULL) return NGX_HTTP_SERVICE_UNAVAILABLE;
+    if (pool == NULL) {
+        ctx->failed = 1;
+        ctx->done = 1;
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
+                      "ML-DSA verifier thread pool is unavailable");
+        return NGX_HTTP_SERVICE_UNAVAILABLE;
+    }
     task = ngx_thread_task_alloc(r->pool, sizeof(ngx_http_qp_mldsa_ctx_t *));
-    if (task == NULL) return NGX_HTTP_INTERNAL_SERVER_ERROR;
+    if (task == NULL) {
+        ctx->failed = 1;
+        ctx->done = 1;
+        return NGX_HTTP_INTERNAL_SERVER_ERROR;
+    }
     *(ngx_http_qp_mldsa_ctx_t **) task->ctx = ctx;
     task->handler = ngx_http_qp_mldsa_thread;
     task->event.handler = ngx_http_qp_mldsa_thread_done;
@@ -146,6 +156,10 @@ ngx_http_qp_mldsa_access_handler(ngx_http_request_t *r)
     if (ngx_thread_task_post(pool, task) != NGX_OK) {
         r->main->blocked--;
         r->aio = 0;
+        ctx->failed = 1;
+        ctx->done = 1;
+        ngx_log_error(NGX_LOG_ERR, r->connection->log, 0,
+                      "ML-DSA verifier thread pool rejected a task");
         return NGX_HTTP_SERVICE_UNAVAILABLE;
     }
     return NGX_AGAIN;

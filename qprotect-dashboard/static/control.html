@@ -7,7 +7,7 @@
 <body>
   <header class="topbar"><a class="brand" href="/"><span class="brand-mark">QP</span><span>QProtect</span></a><nav class="nav-links"><a href="/topology.html">Topology</a><a class="active" href="/control.html">Control</a><a href="/observation.html">Observation</a><a href="/how-it-works.html">How it works</a></nav></header>
   <main class="shell">
-    <div class="page-head"><div><div class="eyebrow">Control</div><h1>Connection protection</h1><p class="lede">Choose which key exchanges new connections may use.</p></div><div class="status-chip" id="chip">Checking current mode</div></div>
+    <div class="page-head"><div><div class="eyebrow">Control</div><h1>Connection protection</h1><p class="lede">Review the active profile. OpenShift changes are managed through the deployment workflow.</p></div><div class="status-chip" id="chip">Checking current mode</div></div>
     <section class="option-grid">
       <article class="option" data-policy="pqc-hybrid"><div class="selected-label"></div><h2>Hybrid protection</h2><p><strong>Recommended.</strong> Combines post-quantum X25519MLKEM768 with classical exchanges for broad compatibility.</p><button class="button">Use hybrid</button></article>
       <article class="option" data-policy="pqc-only"><div class="selected-label"></div><h2>PQC-only</h2><p>Allows only X25519MLKEM768. Some older clients and tools may not connect.</p><button class="button">Use PQC-only</button></article>
@@ -24,7 +24,8 @@
       });
       const names={'pqc-hybrid':'Hybrid protection','pqc-only':'PQC-only','classical':'Classical fallback'};
       document.querySelector('#chip').textContent=names[data.policy]||'Unknown';
-      document.querySelector('#status').textContent='Current mode: '+(names[data.policy]||'Unknown')+'.';
+      document.querySelectorAll('.option button').forEach(button=>button.disabled=!data.controlAvailable);
+      document.querySelector('#status').textContent=data.controlAvailable?'Current mode: '+(names[data.policy]||'Unknown')+'.':'Current mode: '+(names[data.policy]||'Unknown')+'. Changes are managed through the deployment workflow.';
     }
     document.querySelectorAll('.option button').forEach(button=>button.addEventListener('click',async event=>{
       const policy=event.target.closest('.option').dataset.policy; document.querySelector('#status').textContent='Applying selected mode…';

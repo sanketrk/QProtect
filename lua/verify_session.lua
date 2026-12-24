@@ -187,9 +187,10 @@ local function verify_mldsa65(signature, kid, token)
     end
     if keys[kid] == nil then
         -- Unknown key IDs can indicate rotation. Throttle refreshes across workers.
-        if cache:add("refresh-lock", true, 5) then
-            keys = fetch_jwks()
-            if not keys then return nil, "unavailable" end
+        if cache:add("refresh-lock", true, 30) then
+            local refreshed = fetch_jwks()
+            -- A transient JWKS failure must not discard still-usable cached keys.
+            if refreshed then keys = refreshed end
         else
             ngx.sleep(0.01)
             encoded = cache:get("keys")
