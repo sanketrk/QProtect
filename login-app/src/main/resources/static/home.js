@@ -6,11 +6,20 @@ async function show(url, target="#result") {
 
 async function refresh() {
   try {
-    await (await fetch('/api/health')).json();
+    const sessionResponse = await fetch('/api/session', { cache: 'no-store' });
+    if (sessionResponse.status === 401) {
+      window.location.replace('/index.html');
+      return;
+    }
+    const session = await sessionResponse.json();
+    if (!session.authenticated) {
+      window.location.replace('/index.html');
+      return;
+    }
+    await (await fetch('/api/health', { cache: 'no-store' })).json();
     document.querySelector('#runtimeStatus').textContent = 'Backend healthy';
     document.querySelector('#backendMetric').textContent = 'Healthy';
-    const session = await (await fetch('/api/session')).json();
-    document.querySelector('#sessionMetric').textContent = session.authenticated ? 'Authenticated' : 'Not signed in';
+    document.querySelector('#sessionMetric').textContent = 'Authenticated';
   } catch (error) {
     document.querySelector('#runtimeStatus').textContent = 'Backend unavailable';
     document.querySelector('#backendMetric').textContent = 'Unavailable';
@@ -20,6 +29,18 @@ async function refresh() {
 document.querySelector('#health').addEventListener('click', () => show('/api/health'));
 document.querySelector('#workload').addEventListener('click', () => show('/api/workload'));
 document.querySelector('#session').addEventListener('click', () => show('/api/session'));
+document.querySelector('#logout').addEventListener('click', async () => {
+  const button = document.querySelector('#logout');
+  button.disabled = true;
+  try {
+    const response = await fetch('/api/logout', { method: 'POST', cache: 'no-store' });
+    if (!response.ok) throw new Error('Logout failed');
+    window.location.replace('/index.html');
+  } catch (error) {
+    button.disabled = false;
+    document.querySelector('#runtimeStatus').textContent = 'Logout failed';
+  }
+});
 document.querySelector('#echo').addEventListener('click', async () => {
   const form = new FormData();
   form.set('message', document.querySelector('#message').value);

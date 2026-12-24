@@ -51,6 +51,9 @@ spec:
             - name: upstream-ca
               mountPath: /etc/nginx/certs/upstream-ca
               readOnly: true
+            - name: internal-ca
+              mountPath: /etc/nginx/certs/internal-ca
+              readOnly: true
             - name: nginx-logs
               mountPath: /opt/openresty/nginx/logs
             - name: client-body-temp
@@ -84,6 +87,9 @@ spec:
         - name: upstream-ca
           secret:
             secretName: qprotect-upstream-ca
+        - name: internal-ca
+          secret:
+            secretName: qprotect-internal-ca
         - name: nginx-logs
           emptyDir: {}
         - name: client-body-temp

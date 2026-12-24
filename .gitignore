@@ -12,6 +12,8 @@ certs/*
 !certs/.gitkeep
 prebuilt-certs/
 session-signing-keys/
+session-verification-keys/
+internal-tls/
 **/*-test-certs/
 full-pqc-login-certs/
 

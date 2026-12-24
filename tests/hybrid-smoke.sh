@@ -15,17 +15,18 @@ OPENSSL_SHA256="${OPENSSL_SHA256:?set OPENSSL_SHA256}"
 OPENRESTY_SHA256="${OPENRESTY_SHA256:?set OPENRESTY_SHA256}"
 
 rm -rf "${root}/test-certs"
-mkdir -p "${root}/test-certs/public-ecdsa" "${root}/test-certs/upstream-ca"
+mkdir -p "${root}/test-certs/public-ecdsa" "${root}/test-certs/upstream-ca" "${root}/test-certs/internal-ca"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes \
   -keyout "${root}/test-certs/public-ecdsa/tls.key" \
   -out "${root}/test-certs/public-ecdsa/tls.crt" \
   -days 1 -subj "/CN=qprotect-upstream" \
   -addext "subjectAltName=DNS:qprotect-upstream" >/dev/null 2>&1
 cp "${root}/test-certs/public-ecdsa/tls.crt" "${root}/test-certs/upstream-ca/tls.crt"
+cp "${root}/test-certs/public-ecdsa/tls.crt" "${root}/test-certs/internal-ca/ca.crt"
 chmod 0755 "${root}/test-certs" "${root}/test-certs/public-ecdsa" \
-  "${root}/test-certs/upstream-ca"
+  "${root}/test-certs/upstream-ca" "${root}/test-certs/internal-ca"
 chmod 0644 "${root}/test-certs/public-ecdsa/tls.crt" \
-  "${root}/test-certs/public-ecdsa/tls.key"
+  "${root}/test-certs/public-ecdsa/tls.key" "${root}/test-certs/internal-ca/ca.crt"
 
 docker build \
   --build-arg OPENSSL_SHA256="${OPENSSL_SHA256}" \
@@ -35,7 +36,7 @@ docker build \
 
 docker network create qprotect-hybrid-test >/dev/null
 docker run -d --name qprotect-hybrid-upstream --network qprotect-hybrid-test \
-  --network-alias qprotect-upstream \
+  --network-alias qprotect-upstream --network-alias qprotect-pqc-verifier \
   -v "${root}/test-certs/public-ecdsa:/etc/nginx/certs/public-ecdsa:ro" \
   qprotect:hybrid \
   /opt/openssl-3.5.9/bin/openssl s_server -accept 9443 \
@@ -57,6 +58,7 @@ docker run -d --name qprotect-hybrid-test --network qprotect-hybrid-test \
   -p 127.0.0.1:8443:8443 \
   -v "${root}/test-certs/public-ecdsa:/etc/nginx/certs/public-ecdsa:ro" \
   -v "${root}/test-certs/upstream-ca:/etc/nginx/certs/upstream-ca:ro" \
+  -v "${root}/test-certs/internal-ca:/etc/nginx/certs/internal-ca:ro" \
   qprotect:hybrid >/dev/null
 
 for i in $(seq 1 30); do

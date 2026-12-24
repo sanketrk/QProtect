@@ -18,13 +18,17 @@ spec:
           type: RuntimeDefault
       containers:
         - name: signer
-          # Replace with a pinned, approved signer image and vendor HSM/KMS
-          # adapter before production use.
           image: qprotect-signer:CHANGE_ME
           imagePullPolicy: IfNotPresent
           env:
-            - name: QPROTECT_SIGNING_PROVIDER
-              value: software
+            - name: QPROTECT_SIGNER_MODE
+              value: sign
+            - name: QPROTECT_SIGNING_KEYS
+              value: /etc/qprotect/signing
+            - name: QPROTECT_SIGNER_TLS_CERT
+              value: /etc/qprotect/tls/tls.crt
+            - name: QPROTECT_SIGNER_TLS_KEY
+              value: /etc/qprotect/tls/tls.key
           ports:
             - containerPort: 9445
           securityContext:
@@ -36,12 +40,18 @@ spec:
             - name: signing-keys
               mountPath: /etc/qprotect/signing
               readOnly: true
+            - name: signer-tls
+              mountPath: /etc/qprotect/tls
+              readOnly: true
             - name: tmp
               mountPath: /tmp
       volumes:
         - name: signing-keys
           secret:
             secretName: qprotect-pqc-signing-test
+        - name: signer-tls
+          secret:
+            secretName: qprotect-pqc-signer-tls
         - name: tmp
           emptyDir: {}
 ---
@@ -53,6 +63,85 @@ spec:
   selector:
     app: qprotect-pqc-signer
   ports:
-    - name: http
+    - name: https
       port: 9445
       targetPort: 9445
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qprotect-pqc-verifier
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: qprotect-pqc-verifier
+  template:
+    metadata:
+      labels:
+        app: qprotect-pqc-verifier
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: verifier
+          image: qprotect-signer:CHANGE_ME
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: QPROTECT_SIGNER_MODE
+              value: verify
+            - name: QPROTECT_SIGNING_KEYS
+              value: /etc/qprotect/verification
+            - name: QPROTECT_SIGNER_ADDRESS
+              value: :9446
+            - name: QPROTECT_SIGNER_PORT
+              value: "9446"
+            - name: QPROTECT_SIGNER_TLS_CERT
+              value: /etc/qprotect/tls/tls.crt
+            - name: QPROTECT_SIGNER_TLS_KEY
+              value: /etc/qprotect/tls/tls.key
+            - name: QPROTECT_SESSION_JWS_HMAC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: qprotect-session-hmac
+                  key: key
+                  optional: true
+          ports:
+            - containerPort: 9446
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: verification-keys
+              mountPath: /etc/qprotect/verification
+              readOnly: true
+            - name: verifier-tls
+              mountPath: /etc/qprotect/tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: verification-keys
+          secret:
+            secretName: qprotect-pqc-verification-public
+        - name: verifier-tls
+          secret:
+            secretName: qprotect-pqc-verifier-tls
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: qprotect-pqc-verifier
+spec:
+  selector:
+    app: qprotect-pqc-verifier
+  ports:
+    - name: https
+      port: 9446
+      targetPort: 9446

@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -38,6 +39,7 @@ public class LoginController {
   private static final String PASSWORD_HASH = System.getenv().getOrDefault("DEMO_PASSWORD_BCRYPT", "");
   private static final String HMAC_SECRET = System.getenv().getOrDefault("QPROTECT_SESSION_JWS_HMAC_KEY", "");
   private static final String SIGNER_URL = System.getenv().getOrDefault("QPROTECT_SESSION_SIGNER_URL", "http://qprotect-pqc-signer:9445");
+  private static final String VERIFIER_URL = System.getenv().getOrDefault("QPROTECT_SESSION_VERIFIER_URL", "http://qprotect-pqc-verifier:9446");
   private static final String SIGNING_KEY_ID = System.getenv().getOrDefault("QPROTECT_SESSION_JWS_KEY_ID", "login-session-1");
   private static final BCryptPasswordEncoder PASSWORD_ENCODER = new BCryptPasswordEncoder();
   private static final ObjectMapper JSON = new ObjectMapper();
@@ -56,6 +58,29 @@ public class LoginController {
     result.put("qprotectTlsCurve", request.getHeader("X-QProtect-TLS-Curve"));
     result.put("time", Instant.now().toString());
     return result;
+  }
+
+  @GetMapping(value = "/.well-known/jwks.json", produces = MediaType.APPLICATION_JSON_VALUE)
+  public Map<String, Object> jwks(HttpServletResponse response) {
+    if (!JWS_ALGORITHM.equals("ML-DSA-87")) {
+      response.setHeader(HttpHeaders.CACHE_CONTROL, "public, max-age=300");
+      return Map.of("keys", List.of());
+    }
+    try {
+      Map<?, ?> document = RestClient.create(SIGNER_URL).get()
+          .uri("/.well-known/jwks.json").retrieve().body(Map.class);
+      if (document == null || !(document.get("keys") instanceof List<?>)) {
+        response.setStatus(503);
+        return Map.of("error", "signing key set is unavailable");
+      }
+      response.setHeader(HttpHeaders.CACHE_CONTROL, "public, max-age=300");
+      @SuppressWarnings("unchecked")
+      Map<String, Object> result = (Map<String, Object>) document;
+      return result;
+    } catch (Exception exception) {
+      response.setStatus(503);
+      return Map.of("error", "signing key set is unavailable");
+    }
   }
 
   @PostMapping(value = "/api/login", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -92,6 +117,24 @@ public class LoginController {
     result.put("username", USERNAME);
     result.put("expiresInSeconds", 900);
     return result;
+  }
+
+  @PostMapping(value = "/api/logout", produces = MediaType.APPLICATION_JSON_VALUE)
+  public Map<String, Object> logout(HttpServletRequest request, HttpServletResponse response) {
+    if (!sameOrigin(request)) {
+      response.setStatus(403);
+      return Map.of("authenticated", false, "error", "origin not allowed");
+    }
+    // Clear every supported session-cookie family so switching algorithms or
+    // demo ports cannot leave an older session cookie behind in the browser.
+    for (String prefix : List.of("QPROTECT_SESSION_HS256", "QPROTECT_SESSION_MLDSA87")) {
+      for (int index = 0; index < MAX_COOKIE_CHUNKS; index++) {
+        clearCookie(prefix + "_" + index, response);
+      }
+    }
+    clearCookie(LEGACY_COOKIE_NAME, response);
+    response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+    return Map.of("authenticated", false);
   }
 
   @GetMapping(value = "/api/health", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -137,7 +180,7 @@ public class LoginController {
       if (!JWS_ALGORITHM.equals(header.get("alg")) || !"JWT".equals(header.get("typ"))) return null;
       boolean valid = JWS_ALGORITHM.equals("HS256")
           ? constantTimeEquals(sign(parts[0], parts[1]), parts[2])
-          : JWS_ALGORITHM.equals("ML-DSA-87") && verifyWithSigner(token);
+          : JWS_ALGORITHM.equals("ML-DSA-87") && verifyWithVerifier(token);
       Object expiry = claims.get("exp");
       Object subject = claims.get("sub");
       if (!valid || !(expiry instanceof Number) || ((Number) expiry).longValue() <= Instant.now().getEpochSecond()
@@ -194,8 +237,8 @@ public class LoginController {
     return encodedHeader + "." + encodedPayload + "." + sign(encodedHeader, encodedPayload);
   }
 
-  private boolean verifyWithSigner(String token) {
-    Map<?, ?> result = RestClient.create(SIGNER_URL).post().uri("/verify")
+  private boolean verifyWithVerifier(String token) {
+    Map<?, ?> result = RestClient.create(VERIFIER_URL).post().uri("/verify")
         .contentType(MediaType.APPLICATION_JSON).body(Map.of("jws", token))
         .retrieve().body(Map.class);
     return result != null && Boolean.TRUE.equals(result.get("valid"))
@@ -242,6 +285,12 @@ public class LoginController {
           : ResponseCookie.from(name, "").httpOnly(true).secure(true).sameSite("Strict").path("/").maxAge(0).build();
       response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
     }
+  }
+
+  private void clearCookie(String name, HttpServletResponse response) {
+    ResponseCookie cookie = ResponseCookie.from(name, "").httpOnly(true).secure(true)
+        .sameSite("Strict").path("/").maxAge(0).build();
+    response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
   }
 
   private boolean constantTimeEquals(String left, String right) {

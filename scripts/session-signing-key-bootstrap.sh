@@ -4,6 +4,7 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 key_id="${QPROTECT_SESSION_JWS_KEY_ID:-login-session-1}"
 key_dir="${root}/session-signing-keys/${key_id}"
+public_dir="${root}/session-verification-keys/${key_id}"
 
 case "${key_id}" in
   ''|.|..|*/*|*\\*) echo "invalid QPROTECT_SESSION_JWS_KEY_ID" >&2; exit 2 ;;
@@ -30,4 +31,6 @@ docker run --rm --user 0 \
 # be readable from the bind mount. Do not use this file permission in production.
 chmod 644 "${key_dir}/ml_dsa_87.key"
 chmod 644 "${key_dir}/ml_dsa_87.pub"
-echo "Generated local ML-DSA-87 session signing key in ${key_dir}"
+mkdir -p "${public_dir}"
+install -m 644 "${key_dir}/ml_dsa_87.pub" "${public_dir}/ml_dsa_87.pub"
+echo "Generated local ML-DSA-87 signing key in ${key_dir} and verifier public key in ${public_dir}"
