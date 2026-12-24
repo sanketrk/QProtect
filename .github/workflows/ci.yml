@@ -20,6 +20,9 @@ jobs:
       - name: Check build dependency pins
         run: python3 scripts/check-build-pins.py
 
+      - name: Check dashboard RBAC scope
+        run: python3 scripts/check-dashboard-rbac.py
+
       - name: Load pinned source checksums
         run: |
           cat config/build-sources.env >> "$GITHUB_ENV"

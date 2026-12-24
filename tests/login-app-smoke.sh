@@ -53,8 +53,8 @@ chmod 644 "${cert_dir}/public-ecdsa/tls.crt" "${cert_dir}/upstream-ca/tls.crt"
 docker network create qprotect-login-test-smoke >/dev/null
 docker run -d --name qprotect-login-app-smoke --network qprotect-login-test-smoke \
   --network-alias qprotect-login-mldsa \
-  -e DEMO_USERNAME=demo \
-  -e 'DEMO_PASSWORD_BCRYPT=$2a$10$C9jiAG3GNjX4bdfVFyphLeY1nCisC08rUvDiQOGCNMLWopgckP5q6' \
+  -e DEMO_USERNAME=smoke-user \
+  -e 'DEMO_PASSWORD_BCRYPT=$2y$10$Fdyb/cowDGspq00IwTsP0OVXf1DGAZxE8f1jryqs0.CNtJGJDyKau' \
   -e QPROTECT_SESSION_JWS_KEY_ID=login-session-65 \
   -e QPROTECT_SIGNING_KEYS=/etc/qprotect/signing \
   -e SERVER_PORT=8443 -e SERVER_SSL_ENABLED=true \
@@ -101,7 +101,7 @@ docker exec qprotect-login-proxy-smoke sh -lc \
 grep -q 'HTTP/1.1 401' /tmp/qprotect-session-missing.txt
 
 docker exec qprotect-login-proxy-smoke sh -lc \
-  'printf "POST /api/login HTTP/1.0\r\nHost: localhost\r\nOrigin: https://localhost\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 27\r\n\r\nusername=demo&password=demo" | timeout 20s env OPENSSL_CONF=/opt/openssl-3.5.9/ssl/openssl.cnf LD_LIBRARY_PATH=/opt/openssl-3.5.9/lib64 /opt/openssl-3.5.9/bin/openssl s_client -quiet -connect 127.0.0.1:8443 -servername localhost -tls1_3 -groups X25519MLKEM768' \
+  'printf "POST /api/login HTTP/1.0\r\nHost: localhost\r\nOrigin: https://localhost\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 45\r\n\r\nusername=smoke-user&password=smoke-only-7e92f" | timeout 20s env OPENSSL_CONF=/opt/openssl-3.5.9/ssl/openssl.cnf LD_LIBRARY_PATH=/opt/openssl-3.5.9/lib64 /opt/openssl-3.5.9/bin/openssl s_client -quiet -connect 127.0.0.1:8443 -servername localhost -tls1_3 -groups X25519MLKEM768' \
   2>&1 | tee /tmp/qprotect-login-proxy.txt
 grep -q "Set-Cookie: QPROTECT_SESSION_MLDSA65_0=" /tmp/qprotect-login-proxy.txt
 
