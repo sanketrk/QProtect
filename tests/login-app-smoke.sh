@@ -77,17 +77,17 @@ grep -q "Negotiated TLS1.3 group: X25519MLKEM768" /tmp/qprotect-login-transport.
 docker exec qprotect-login-proxy-smoke sh -lc \
   'printf "POST /api/login HTTP/1.0\r\nHost: localhost\r\nOrigin: https://localhost\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 27\r\n\r\nusername=demo&password=demo" | timeout 20s env OPENSSL_CONF=/opt/openssl-3.5.9/ssl/openssl.cnf LD_LIBRARY_PATH=/opt/openssl-3.5.9/lib64 /opt/openssl-3.5.9/bin/openssl s_client -quiet -connect 127.0.0.1:8443 -servername localhost -tls1_3 -groups X25519MLKEM768' \
   2>&1 | tee /tmp/qprotect-login-proxy.txt
-grep -q "Set-Cookie: QPROTECT_SESSION_0=" /tmp/qprotect-login-proxy.txt
+grep -q "Set-Cookie: QPROTECT_SESSION_HS256_0=" /tmp/qprotect-login-proxy.txt
 
-session_token="$(sed -n 's/^Set-Cookie: QPROTECT_SESSION_0=\([^;]*\).*/\1/p' /tmp/qprotect-login-proxy.txt | head -n 1)"
+session_token="$(sed -n 's/^Set-Cookie: QPROTECT_SESSION_HS256_0=\([^;]*\).*/\1/p' /tmp/qprotect-login-proxy.txt | head -n 1)"
 test -n "${session_token}"
 docker exec -e SESSION_TOKEN="${session_token}" qprotect-login-proxy-smoke sh -lc \
-  'printf "GET /api/session HTTP/1.0\r\nHost: localhost\r\nCookie: QPROTECT_SESSION_0=%s\r\n\r\n" "$SESSION_TOKEN" | timeout 20s env OPENSSL_CONF=/opt/openssl-3.5.9/ssl/openssl.cnf LD_LIBRARY_PATH=/opt/openssl-3.5.9/lib64 /opt/openssl-3.5.9/bin/openssl s_client -quiet -connect 127.0.0.1:8443 -servername localhost -tls1_3 -groups X25519MLKEM768' \
+  'printf "GET /api/session HTTP/1.0\r\nHost: localhost\r\nCookie: QPROTECT_SESSION_HS256_0=%s\r\n\r\n" "$SESSION_TOKEN" | timeout 20s env OPENSSL_CONF=/opt/openssl-3.5.9/ssl/openssl.cnf LD_LIBRARY_PATH=/opt/openssl-3.5.9/lib64 /opt/openssl-3.5.9/bin/openssl s_client -quiet -connect 127.0.0.1:8443 -servername localhost -tls1_3 -groups X25519MLKEM768' \
   2>&1 | tee /tmp/qprotect-session-valid.txt
 grep -q '"authenticated":true' /tmp/qprotect-session-valid.txt
 
 docker exec qprotect-login-proxy-smoke sh -lc \
-  'printf "GET /api/session HTTP/1.0\r\nHost: localhost\r\nCookie: QPROTECT_SESSION_0=invalid\r\n\r\n" | timeout 20s env OPENSSL_CONF=/opt/openssl-3.5.9/ssl/openssl.cnf LD_LIBRARY_PATH=/opt/openssl-3.5.9/lib64 /opt/openssl-3.5.9/bin/openssl s_client -quiet -connect 127.0.0.1:8443 -servername localhost -tls1_3 -groups X25519MLKEM768' \
+  'printf "GET /api/session HTTP/1.0\r\nHost: localhost\r\nCookie: QPROTECT_SESSION_HS256_0=invalid\r\n\r\n" | timeout 20s env OPENSSL_CONF=/opt/openssl-3.5.9/ssl/openssl.cnf LD_LIBRARY_PATH=/opt/openssl-3.5.9/lib64 /opt/openssl-3.5.9/bin/openssl s_client -quiet -connect 127.0.0.1:8443 -servername localhost -tls1_3 -groups X25519MLKEM768' \
   2>&1 | tee /tmp/qprotect-session-invalid.txt
 if ! grep -q 'HTTP/1.1 401' /tmp/qprotect-session-invalid.txt; then
   echo "QProtect did not reject an invalid session cookie" >&2

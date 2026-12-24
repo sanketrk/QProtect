@@ -28,12 +28,14 @@ import org.springframework.web.client.RestClient;
 
 @RestController
 public class LoginController {
-  private static final String COOKIE_NAME = "QPROTECT_SESSION";
+  private static final String JWS_ALGORITHM = System.getenv().getOrDefault("QPROTECT_SESSION_JWS_ALGORITHM", "HS256");
+  private static final String COOKIE_NAME = "QPROTECT_SESSION_"
+      + (JWS_ALGORITHM.equals("ML-DSA-87") ? "MLDSA87" : "HS256");
+  private static final String LEGACY_COOKIE_NAME = "QPROTECT_SESSION";
   private static final int COOKIE_CHUNK_SIZE = 3000;
   private static final int MAX_COOKIE_CHUNKS = 4;
   private static final String USERNAME = System.getenv().getOrDefault("DEMO_USERNAME", "");
   private static final String PASSWORD_HASH = System.getenv().getOrDefault("DEMO_PASSWORD_BCRYPT", "");
-  private static final String JWS_ALGORITHM = System.getenv().getOrDefault("QPROTECT_SESSION_JWS_ALGORITHM", "HS256");
   private static final String HMAC_SECRET = System.getenv().getOrDefault("QPROTECT_SESSION_JWS_HMAC_KEY", "");
   private static final String SIGNER_URL = System.getenv().getOrDefault("QPROTECT_SESSION_SIGNER_URL", "http://qprotect-pqc-signer:9445");
   private static final String SIGNING_KEY_ID = System.getenv().getOrDefault("QPROTECT_SESSION_JWS_KEY_ID", "login-session-1");
@@ -153,7 +155,7 @@ public class LoginController {
     Map<Integer, String> chunks = new TreeMap<>();
     for (Cookie cookie : cookies) {
       String name = cookie.getName();
-      if (COOKIE_NAME.equals(name)) {
+      if (LEGACY_COOKIE_NAME.equals(name) && JWS_ALGORITHM.equals("HS256")) {
         if (legacy != null) return null;
         legacy = cookie.getValue();
       } else if (name.startsWith(COOKIE_NAME + "_")) {

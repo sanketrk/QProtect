@@ -3,10 +3,13 @@
 Browser-facing test application for QProtect.
 
 The demo login issues a short-lived JWS in `HttpOnly`, `Secure`, `SameSite=Strict`
-cookies. Tokens are split into 3,000-character chunks (`QPROTECT_SESSION_0`,
-`QPROTECT_SESSION_1`, and so on); QProtect requires contiguous, unique chunks,
+cookies. Tokens are split into 3,000-character chunks with distinct prefixes
+(`QPROTECT_SESSION_HS256_0` or `QPROTECT_SESSION_MLDSA87_0`, then `_1`, and so on);
+QProtect requires contiguous, unique chunks,
 reassembles the token, verifies it, and only then forwards the request. LoginApp
 also reassembles and validates it for `/api/session`.
+Algorithm-specific names keep HMAC and ML-DSA sessions separate when both demos
+use `localhost` on different ports.
 
 Choose the algorithm with `QPROTECT_SESSION_JWS_ALGORITHM`:
 
