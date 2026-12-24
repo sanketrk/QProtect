@@ -1,9 +1,13 @@
 local cjson = require "cjson.safe"
 local chunk_size = 3000
 local max_chunks = 4
-local algorithm = os.getenv("QPROTECT_SESSION_JWS_ALGORITHM") or "HS256"
-local cookie_name = algorithm == "ML-DSA-87" and "QPROTECT_SESSION_MLDSA87" or "QPROTECT_SESSION_HS256"
-local legacy_cookie_name = "QPROTECT_SESSION"
+local algorithm = "ML-DSA-65"
+local cookie_name = "QPROTECT_SESSION_MLDSA65"
+
+-- Client-supplied copies of these internal headers must never reach the
+-- native verifier or the upstream service.
+ngx.req.clear_header("X-QProtect-MLDSA-Public")
+ngx.req.clear_header("X-QProtect-MLDSA-Token")
 
 local function b64url_decode(value)
     if type(value) ~= "string" or not value:match("^[A-Za-z0-9_-]*$") then
@@ -33,10 +37,6 @@ local function read_session_cookie()
         local name, value = pair:match("^%s*([^=]+)=([^;]*)%s*$")
         if name then
             if name == cookie_name then
-                if legacy ~= nil then return nil, true end
-                legacy = value
-                saw_session_cookie = true
-            elseif name == legacy_cookie_name and algorithm == "HS256" then
                 if legacy ~= nil then return nil, true end
                 legacy = value
                 saw_session_cookie = true
@@ -70,22 +70,8 @@ local function read_session_cookie()
     return table.concat(token), true
 end
 
-local function verify_remote(jws)
-    local response = ngx.location.capture("/_qprotect_session_verify", {
-        method = ngx.HTTP_POST,
-        body = cjson.encode({ jws = jws }),
-    })
-    if not response or response.status ~= ngx.HTTP_OK or type(response.body) ~= "string" then
-        ngx.log(ngx.ERR, "session verification service failed; status=", response and response.status or "none")
-        return nil, "unavailable"
-    end
-    local result = cjson.decode(response.body)
-    if type(result) ~= "table" or type(result.valid) ~= "boolean" then return nil, "unavailable" end
-    return result.valid
-end
-
-local function verify_mldsa87(signing_input, signature, kid, token)
-    if type(kid) ~= "string" or #kid == 0 or #kid > 128 or #signature ~= 4627 then return false end
+local function verify_mldsa65(signature, kid, token)
+    if type(kid) ~= "string" or #kid == 0 or #kid > 128 or #signature ~= 3309 then return false end
     local cache = ngx.shared.qprotect_jwks
     if not cache then return nil, "unavailable" end
     local ttl = tonumber(os.getenv("QPROTECT_SESSION_JWKS_CACHE_TTL_SECONDS")) or 300
@@ -105,7 +91,7 @@ local function verify_mldsa87(signing_input, signature, kid, token)
         end
         local valid = {}
         for _, jwk in ipairs(document.keys) do
-            if type(jwk) == "table" and jwk.kty == "AKP" and jwk.alg == "ML-DSA-87"
+            if type(jwk) == "table" and jwk.kty == "AKP" and jwk.alg == "ML-DSA-65"
                 and type(jwk.kid) == "string" and #jwk.kid > 0 and #jwk.kid <= 128
                 and type(jwk.pub) == "string" and jwk.priv == nil
                 and (jwk.use == nil or jwk.use == "sig") then
@@ -117,7 +103,7 @@ local function verify_mldsa87(signing_input, signature, kid, token)
                     end
                 end
                 local raw = can_verify and b64url_decode(jwk.pub) or nil
-                if raw and #raw == 2592 then valid[jwk.kid] = jwk.pub end
+                if raw and #raw == 1952 then valid[jwk.kid] = jwk.pub end
             end
         end
         local encoded = cjson.encode(valid)
@@ -148,7 +134,9 @@ local function verify_mldsa87(signing_input, signature, kid, token)
     end
     local encoded_public = keys[kid]
     if not encoded_public then return false end
-    return verify_remote(token)
+    ngx.req.set_header("X-QProtect-MLDSA-Public", encoded_public)
+    ngx.req.set_header("X-QProtect-MLDSA-Token", token)
+    return true
 end
 
 local token, has_session_cookie = read_session_cookie()
@@ -177,17 +165,7 @@ if type(header) ~= "table" or header.alg ~= algorithm or header.typ ~= "JWT"
     return reject()
 end
 
-local signing_input = encoded_header .. "." .. encoded_payload
-local verified, status
-if algorithm == "HS256" then
-    if #signature ~= 32 then return reject() end
-    verified, status = verify_remote(token)
-elseif algorithm == "ML-DSA-87" then
-    verified, status = verify_mldsa87(signing_input, signature, header.kid, token)
-else
-    ngx.log(ngx.ERR, "unsupported configured session JWS algorithm: ", algorithm)
-    return ngx.exit(ngx.HTTP_SERVICE_UNAVAILABLE)
-end
+local verified, status = verify_mldsa65(signature, header.kid, token)
 if status == "unavailable" then
     ngx.status = ngx.HTTP_SERVICE_UNAVAILABLE
     ngx.say('{"error":"session verification unavailable"}')

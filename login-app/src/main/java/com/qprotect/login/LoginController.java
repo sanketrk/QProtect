@@ -6,17 +6,25 @@ import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.net.URI;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyFactory;
+import java.security.PrivateKey;
+import java.security.Signature;
+import java.security.spec.PKCS8EncodedKeySpec;
+import java.security.spec.X509EncodedKeySpec;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseCookie;
@@ -25,24 +33,22 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.client.RestClient;
+import java.security.PublicKey;
 
 @RestController
 public class LoginController {
-  private static final String JWS_ALGORITHM = System.getenv().getOrDefault("QPROTECT_SESSION_JWS_ALGORITHM", "HS256");
-  private static final String COOKIE_NAME = "QPROTECT_SESSION_"
-      + (JWS_ALGORITHM.equals("ML-DSA-87") ? "MLDSA87" : "HS256");
-  private static final String LEGACY_COOKIE_NAME = "QPROTECT_SESSION";
+  private static final String JWS_ALGORITHM = "ML-DSA-65";
+  private static final String COOKIE_NAME = "QPROTECT_SESSION_MLDSA65";
   private static final int COOKIE_CHUNK_SIZE = 3000;
   private static final int MAX_COOKIE_CHUNKS = 4;
   private static final String USERNAME = System.getenv().getOrDefault("DEMO_USERNAME", "");
   private static final String PASSWORD_HASH = System.getenv().getOrDefault("DEMO_PASSWORD_BCRYPT", "");
-  private static final String HMAC_SECRET = System.getenv().getOrDefault("QPROTECT_SESSION_JWS_HMAC_KEY", "");
-  private static final String SIGNER_URL = System.getenv().getOrDefault("QPROTECT_SESSION_SIGNER_URL", "http://qprotect-pqc-signer:9445");
-  private static final String VERIFIER_URL = System.getenv().getOrDefault("QPROTECT_SESSION_VERIFIER_URL", "http://qprotect-pqc-verifier:9446");
+  private static final Path SIGNING_KEYS_DIR = Path.of(
+      System.getenv().getOrDefault("QPROTECT_SIGNING_KEYS", "/etc/qprotect/signing"));
   private static final String SIGNING_KEY_ID = System.getenv().getOrDefault("QPROTECT_SESSION_JWS_KEY_ID", "login-session-1");
   private static final BCryptPasswordEncoder PASSWORD_ENCODER = new BCryptPasswordEncoder();
   private static final ObjectMapper JSON = new ObjectMapper();
+  private static final MlDsaKeyMaterial ML_DSA_KEYS = loadMlDsaKeyMaterial();
 
   @GetMapping(value = "/api/session", produces = MediaType.APPLICATION_JSON_VALUE)
   public Map<String, Object> session(HttpServletRequest request) {
@@ -62,21 +68,20 @@ public class LoginController {
 
   @GetMapping(value = "/.well-known/jwks.json", produces = MediaType.APPLICATION_JSON_VALUE)
   public Map<String, Object> jwks(HttpServletResponse response) {
-    if (!JWS_ALGORITHM.equals("ML-DSA-87")) {
-      response.setHeader(HttpHeaders.CACHE_CONTROL, "public, max-age=300");
-      return Map.of("keys", List.of());
-    }
     try {
-      Map<?, ?> document = RestClient.create(SIGNER_URL).get()
-          .uri("/.well-known/jwks.json").retrieve().body(Map.class);
-      if (document == null || !(document.get("keys") instanceof List<?>)) {
-        response.setStatus(503);
-        return Map.of("error", "signing key set is unavailable");
+      List<Map<String, Object>> keys = new ArrayList<>();
+      try (var directories = Files.list(SIGNING_KEYS_DIR)) {
+        for (Path directory : directories.filter(Files::isDirectory).sorted(Comparator.naturalOrder()).toList()) {
+          String keyId = directory.getFileName().toString();
+          if (!validKeyId(keyId)) continue;
+          Path publicPath = directory.resolve("ml_dsa_65.pub");
+          if (!Files.isRegularFile(publicPath)) continue;
+          keys.add(jwk(keyId, readPublicKey(publicPath)));
+        }
       }
+      if (keys.isEmpty()) throw new IOException("no ML-DSA-65 public keys found");
       response.setHeader(HttpHeaders.CACHE_CONTROL, "public, max-age=300");
-      @SuppressWarnings("unchecked")
-      Map<String, Object> result = (Map<String, Object>) document;
-      return result;
+      return Map.of("keys", keys);
     } catch (Exception exception) {
       response.setStatus(503);
       return Map.of("error", "signing key set is unavailable");
@@ -125,14 +130,9 @@ public class LoginController {
       response.setStatus(403);
       return Map.of("authenticated", false, "error", "origin not allowed");
     }
-    // Clear every supported session-cookie family so switching algorithms or
-    // demo ports cannot leave an older session cookie behind in the browser.
-    for (String prefix : List.of("QPROTECT_SESSION_HS256", "QPROTECT_SESSION_MLDSA87")) {
-      for (int index = 0; index < MAX_COOKIE_CHUNKS; index++) {
-        clearCookie(prefix + "_" + index, response);
-      }
+    for (int index = 0; index < MAX_COOKIE_CHUNKS; index++) {
+      clearCookie(COOKIE_NAME + "_" + index, response);
     }
-    clearCookie(LEGACY_COOKIE_NAME, response);
     response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
     return Map.of("authenticated", false);
   }
@@ -178,9 +178,10 @@ public class LoginController {
       Map<String, Object> header = JSON.readValue(Base64.getUrlDecoder().decode(parts[0]), new TypeReference<>() {});
       Map<String, Object> claims = JSON.readValue(Base64.getUrlDecoder().decode(parts[1]), new TypeReference<>() {});
       if (!JWS_ALGORITHM.equals(header.get("alg")) || !"JWT".equals(header.get("typ"))) return null;
-      boolean valid = JWS_ALGORITHM.equals("HS256")
-          ? constantTimeEquals(sign(parts[0], parts[1]), parts[2])
-          : JWS_ALGORITHM.equals("ML-DSA-87") && verifyWithVerifier(token);
+      Object keyId = header.get("kid");
+      byte[] signature = Base64.getUrlDecoder().decode(parts[2]);
+      boolean valid = keyId instanceof String
+          && verifyMlDsa((String) keyId, parts[0] + "." + parts[1], signature);
       Object expiry = claims.get("exp");
       Object subject = claims.get("sub");
       if (!valid || !(expiry instanceof Number) || ((Number) expiry).longValue() <= Instant.now().getEpochSecond()
@@ -194,21 +195,16 @@ public class LoginController {
   private String readChunkedCookie(HttpServletRequest request) {
     Cookie[] cookies = request.getCookies();
     if (cookies == null) return null;
-    String legacy = null;
     Map<Integer, String> chunks = new TreeMap<>();
     for (Cookie cookie : cookies) {
       String name = cookie.getName();
-      if (LEGACY_COOKIE_NAME.equals(name) && JWS_ALGORITHM.equals("HS256")) {
-        if (legacy != null) return null;
-        legacy = cookie.getValue();
-      } else if (name.startsWith(COOKIE_NAME + "_")) {
+      if (name.startsWith(COOKIE_NAME + "_")) {
         String suffix = name.substring(COOKIE_NAME.length() + 1);
         if (!suffix.matches("[0-9]")) return null;
         int index = Integer.parseInt(suffix);
         if (index >= MAX_COOKIE_CHUNKS || chunks.putIfAbsent(index, cookie.getValue()) != null) return null;
       }
     }
-    if (legacy != null) return chunks.isEmpty() ? legacy : null;
     if (chunks.isEmpty()) return null;
     StringBuilder token = new StringBuilder();
     for (int index = 0; index < chunks.size(); index++) {
@@ -220,56 +216,165 @@ public class LoginController {
   }
 
   private String signPayload(String payload) {
-    if (JWS_ALGORITHM.equals("ML-DSA-87")) {
-      Map<?, ?> result = RestClient.create(SIGNER_URL).post().uri("/sign")
-          .contentType(MediaType.APPLICATION_JSON)
-          .body(Map.of("algorithm", JWS_ALGORITHM, "key_id", SIGNING_KEY_ID, "payload", payload))
-          .retrieve().body(Map.class);
-      if (result == null || !JWS_ALGORITHM.equals(result.get("algorithm"))
-          || !SIGNING_KEY_ID.equals(result.get("key_id")) || !(result.get("jws") instanceof String)) {
-        throw new IllegalStateException("signer returned an invalid response");
-      }
-      return (String) result.get("jws");
-    }
-    String header = "{\"alg\":\"HS256\",\"typ\":\"JWT\"}";
-    String encodedHeader = Base64.getUrlEncoder().withoutPadding().encodeToString(header.getBytes(StandardCharsets.UTF_8));
-    String encodedPayload = Base64.getUrlEncoder().withoutPadding().encodeToString(payload.getBytes(StandardCharsets.UTF_8));
-    return encodedHeader + "." + encodedPayload + "." + sign(encodedHeader, encodedPayload);
-  }
-
-  private boolean verifyWithVerifier(String token) {
-    Map<?, ?> result = RestClient.create(VERIFIER_URL).post().uri("/verify")
-        .contentType(MediaType.APPLICATION_JSON).body(Map.of("jws", token))
-        .retrieve().body(Map.class);
-    return result != null && Boolean.TRUE.equals(result.get("valid"))
-        && JWS_ALGORITHM.equals(result.get("algorithm"))
-        && SIGNING_KEY_ID.equals(result.get("key_id"));
-  }
-
-  private String sign(String encodedHeader, String encodedPayload) {
+    String headerJson = "{\"alg\":\"ML-DSA-65\",\"kid\":\"" + SIGNING_KEY_ID
+        + "\",\"typ\":\"JWT\"}";
+    String header = Base64.getUrlEncoder().withoutPadding()
+        .encodeToString(headerJson.getBytes(StandardCharsets.UTF_8));
+    String encodedPayload = Base64.getUrlEncoder().withoutPadding()
+        .encodeToString(payload.getBytes(StandardCharsets.UTF_8));
+    String signingInput = header + "." + encodedPayload;
     try {
-      Mac mac = Mac.getInstance("HmacSHA256");
-      mac.init(new SecretKeySpec(signingKey(), "HmacSHA256"));
-      return Base64.getUrlEncoder().withoutPadding().encodeToString(
-          mac.doFinal((encodedHeader + "." + encodedPayload).getBytes(StandardCharsets.UTF_8)));
+      Signature signature = Signature.getInstance("ML-DSA");
+      signature.initSign(ML_DSA_KEYS.privateKey());
+      signature.update(signingInput.getBytes(StandardCharsets.US_ASCII));
+      byte[] signed = signature.sign();
+      if (signed.length != 3309) throw new IllegalStateException("unexpected ML-DSA-65 signature size");
+      return signingInput + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(signed);
     } catch (Exception exception) {
-      throw new IllegalStateException(exception);
+      throw new IllegalStateException("ML-DSA-65 signing failed", exception);
     }
   }
 
-  private byte[] signingKey() {
-    if (HMAC_SECRET.isBlank()) return null;
+  private boolean verifyMlDsa(String keyId, String signingInput, byte[] signatureBytes) {
+    if (!validKeyId(keyId) || signatureBytes.length != 3309) return false;
     try {
-      byte[] key = Base64.getDecoder().decode(HMAC_SECRET);
-      return key.length >= 32 ? key : null;
-    } catch (IllegalArgumentException exception) {
-      return null;
+      Path publicPath = SIGNING_KEYS_DIR.resolve(keyId).resolve("ml_dsa_65.pub");
+      byte[] encoded = readPem(publicPath, "PUBLIC KEY");
+      PublicKey publicKey = KeyFactory.getInstance("ML-DSA")
+          .generatePublic(new X509EncodedKeySpec(encoded));
+      if (subjectPublicKey(publicKey.getEncoded()).length != 1952) return false;
+      Signature verifier = Signature.getInstance("ML-DSA");
+      verifier.initVerify(publicKey);
+      verifier.update(signingInput.getBytes(StandardCharsets.US_ASCII));
+      return verifier.verify(signatureBytes);
+    } catch (Exception exception) {
+      return false;
     }
   }
 
   private boolean signingConfigured() {
-    if (JWS_ALGORITHM.equals("HS256")) return signingKey() != null;
-    return JWS_ALGORITHM.equals("ML-DSA-87") && !SIGNER_URL.isBlank() && !SIGNING_KEY_ID.isBlank();
+    return ML_DSA_KEYS != null;
+  }
+
+  private static MlDsaKeyMaterial loadMlDsaKeyMaterial() {
+    if (!validKeyId(SIGNING_KEY_ID)) {
+      throw new IllegalStateException("invalid ML-DSA signing key ID");
+    }
+    Path base = SIGNING_KEYS_DIR.toAbsolutePath().normalize();
+    Path directory = base.resolve(SIGNING_KEY_ID).normalize();
+    if (!directory.startsWith(base)) throw new IllegalStateException("invalid ML-DSA signing key path");
+    try {
+      byte[] privateDer = readPem(directory.resolve("ml_dsa_65.key"), "PRIVATE KEY");
+      KeyFactory factory = KeyFactory.getInstance("ML-DSA");
+      PrivateKey privateKey = factory.generatePrivate(new PKCS8EncodedKeySpec(privateDer));
+      byte[] rawPublicKey = readPublicKey(directory.resolve("ml_dsa_65.pub"));
+      if (rawPublicKey.length != 1952) {
+        throw new IllegalStateException("configured public key is not ML-DSA-65");
+      }
+
+      byte[] challenge = "QProtect ML-DSA-65 key-pair check".getBytes(StandardCharsets.US_ASCII);
+      Signature signer = Signature.getInstance("ML-DSA");
+      signer.initSign(privateKey);
+      signer.update(challenge);
+      byte[] proof = signer.sign();
+      if (proof.length != 3309) throw new IllegalStateException("configured private key is not ML-DSA-65");
+      Signature verifier = Signature.getInstance("ML-DSA");
+      verifier.initVerify(KeyFactory.getInstance("ML-DSA")
+          .generatePublic(new X509EncodedKeySpec(readPem(directory.resolve("ml_dsa_65.pub"), "PUBLIC KEY"))));
+      verifier.update(challenge);
+      if (!verifier.verify(proof)) throw new IllegalStateException("ML-DSA signing keys do not match");
+      return new MlDsaKeyMaterial(privateKey, rawPublicKey);
+    } catch (Exception exception) {
+      throw new IllegalStateException("could not load ML-DSA-65 signing keys from " + directory, exception);
+    }
+  }
+
+  private static boolean validKeyId(String keyId) {
+    return keyId != null && keyId.matches("[A-Za-z0-9_-]{1,128}");
+  }
+
+  private static byte[] readPublicKey(Path path) throws Exception {
+    byte[] encoded = readPem(path, "PUBLIC KEY");
+    PublicKey publicKey = KeyFactory.getInstance("ML-DSA").generatePublic(new X509EncodedKeySpec(encoded));
+    byte[] raw = subjectPublicKey(publicKey.getEncoded());
+    if (raw.length != 1952) throw new IOException("public key is not ML-DSA-65");
+    return raw;
+  }
+
+  private static Map<String, Object> jwk(String keyId, byte[] publicKey) {
+    return Map.of(
+        "kty", "AKP",
+        "alg", "ML-DSA-65",
+        "kid", keyId,
+        "pub", Base64.getUrlEncoder().withoutPadding().encodeToString(publicKey),
+        "use", "sig",
+        "key_ops", List.of("verify"));
+  }
+
+  private static byte[] readPem(Path path, String label) throws IOException {
+    String pem = Files.readString(path, StandardCharsets.US_ASCII).trim();
+    String begin = "-----BEGIN " + label + "-----";
+    String end = "-----END " + label + "-----";
+    if (!pem.startsWith(begin) || !pem.endsWith(end)) {
+      throw new IOException("unexpected PEM encoding in " + path.getFileName());
+    }
+    String encoded = pem.substring(begin.length(), pem.length() - end.length()).replaceAll("\\s", "");
+    return Base64.getDecoder().decode(encoded);
+  }
+
+  private static byte[] subjectPublicKey(byte[] subjectPublicKeyInfo) throws IOException {
+    DerReader document = new DerReader(subjectPublicKeyInfo);
+    DerElement sequence = document.read();
+    if (sequence.tag() != 0x30 || document.hasRemaining()) throw new IOException("invalid SubjectPublicKeyInfo");
+    DerReader fields = new DerReader(sequence.value());
+    DerElement algorithm = fields.read();
+    DerElement bitString = fields.read();
+    if (algorithm.tag() != 0x30 || bitString.tag() != 0x03 || fields.hasRemaining()
+        || bitString.value().length != 1953 || bitString.value()[0] != 0) {
+      throw new IOException("invalid ML-DSA-65 public key encoding");
+    }
+    return Arrays.copyOfRange(bitString.value(), 1, bitString.value().length);
+  }
+
+  private record MlDsaKeyMaterial(PrivateKey privateKey, byte[] publicKeyBytes) {}
+
+  private record DerElement(int tag, byte[] value) {}
+
+  private static final class DerReader {
+    private final byte[] encoded;
+    private int offset;
+
+    private DerReader(byte[] encoded) {
+      this.encoded = encoded;
+    }
+
+    private boolean hasRemaining() {
+      return offset != encoded.length;
+    }
+
+    private DerElement read() throws IOException {
+      if (offset + 2 > encoded.length) throw new IOException("truncated DER element");
+      int tag = encoded[offset++] & 0xff;
+      int firstLength = encoded[offset++] & 0xff;
+      int length;
+      if ((firstLength & 0x80) == 0) {
+        length = firstLength;
+      } else {
+        int count = firstLength & 0x7f;
+        if (count == 0 || count > 4 || offset + count > encoded.length) {
+          throw new IOException("invalid DER length");
+        }
+        length = 0;
+        for (int index = 0; index < count; index++) {
+          length = (length << 8) | (encoded[offset++] & 0xff);
+        }
+        if (length < 128) throw new IOException("noncanonical DER length");
+      }
+      if (length < 0 || offset + length > encoded.length) throw new IOException("truncated DER value");
+      byte[] value = Arrays.copyOfRange(encoded, offset, offset + length);
+      offset += length;
+      return new DerElement(tag, value);
+    }
   }
 
   private void setChunkedCookies(String token, HttpServletResponse response) {
@@ -291,13 +396,6 @@ public class LoginController {
     ResponseCookie cookie = ResponseCookie.from(name, "").httpOnly(true).secure(true)
         .sameSite("Strict").path("/").maxAge(0).build();
     response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
-  }
-
-  private boolean constantTimeEquals(String left, String right) {
-    if (left.length() != right.length()) return false;
-    int result = 0;
-    for (int i = 0; i < left.length(); i++) result |= left.charAt(i) ^ right.charAt(i);
-    return result == 0;
   }
 
   private String escape(String value) {

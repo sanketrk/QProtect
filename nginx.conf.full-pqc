@@ -1,6 +1,4 @@
 worker_processes auto;
-env QPROTECT_SESSION_JWS_HMAC_KEY;
-env QPROTECT_SESSION_JWS_ALGORITHM;
 env QPROTECT_SESSION_JWKS_CACHE_TTL_SECONDS;
 
 error_log /opt/openresty/nginx/logs/error.log notice;
@@ -9,6 +7,8 @@ pid /var/run/nginx.pid;
 events {
     worker_connections 1024;
 }
+
+thread_pool qprotect_mldsa_verify threads=4 max_queue=256;
 
 http {
     lua_shared_dict qprotect_jwks 128k;
@@ -21,11 +21,6 @@ http {
     ssl_protocols TLSv1.3;
     ssl_ecdh_curve X25519MLKEM768:prime256v1:secp384r1;
     ssl_prefer_server_ciphers on;
-
-    upstream qprotect_verifier {
-        server qprotect-pqc-verifier:9446;
-        keepalive 16;
-    }
 
     log_format qprotect '$remote_addr - $remote_user [$time_local] '
                         '"$request" $status $body_bytes_sent '
@@ -52,19 +47,6 @@ http {
         ssl_certificate /etc/nginx/certs/classical/tls.crt;
         ssl_certificate_key /etc/nginx/certs/classical/tls.key;
 
-        location = /_qprotect_session_verify {
-            internal;
-            proxy_http_version 1.1;
-            proxy_set_header Host qprotect-pqc-verifier;
-            proxy_set_header Connection "";
-            proxy_pass https://qprotect_verifier/verify;
-            proxy_ssl_server_name on;
-            proxy_ssl_name qprotect-pqc-verifier;
-            proxy_ssl_trusted_certificate /etc/nginx/certs/internal-ca/ca.crt;
-            proxy_ssl_verify on;
-            proxy_ssl_verify_depth 2;
-        }
-
         location = /healthz {
             access_log off;
             default_type application/json;
@@ -89,6 +71,8 @@ http {
             proxy_http_version 1.1;
             proxy_set_header Host {{QPROTECT_UPSTREAM_HOST}};
             proxy_set_header Cookie "";
+            proxy_set_header X-QProtect-MLDSA-Public "";
+            proxy_set_header X-QProtect-MLDSA-Token "";
             proxy_set_header Connection "";
             proxy_pass https://qprotect_upstream/.well-known/jwks.json;
             proxy_ssl_server_name on;
@@ -98,22 +82,11 @@ http {
             proxy_ssl_verify_depth 2;
         }
 
-        location = /_qprotect_session_verify {
-            internal;
-            proxy_http_version 1.1;
-            proxy_set_header Host qprotect-pqc-verifier;
-            proxy_set_header Connection "";
-            proxy_pass https://qprotect_verifier/verify;
-            proxy_ssl_server_name on;
-            proxy_ssl_name qprotect-pqc-verifier;
-            proxy_ssl_trusted_certificate /etc/nginx/certs/internal-ca/ca.crt;
-            proxy_ssl_verify on;
-            proxy_ssl_verify_depth 2;
-        }
-
         location / {
             access_by_lua_file /opt/openresty/nginx/lua/verify_session.lua;
             proxy_http_version 1.1;
+            proxy_set_header X-QProtect-MLDSA-Public "";
+            proxy_set_header X-QProtect-MLDSA-Token "";
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -143,6 +116,8 @@ http {
             proxy_http_version 1.1;
             proxy_set_header Host {{QPROTECT_UPSTREAM_HOST}};
             proxy_set_header Cookie "";
+            proxy_set_header X-QProtect-MLDSA-Public "";
+            proxy_set_header X-QProtect-MLDSA-Token "";
             proxy_set_header Connection "";
             proxy_pass https://qprotect_upstream/.well-known/jwks.json;
             proxy_ssl_server_name on;
@@ -152,22 +127,11 @@ http {
             proxy_ssl_verify_depth 2;
         }
 
-        location = /_qprotect_session_verify {
-            internal;
-            proxy_http_version 1.1;
-            proxy_set_header Host qprotect-pqc-verifier;
-            proxy_set_header Connection "";
-            proxy_pass https://qprotect_verifier/verify;
-            proxy_ssl_server_name on;
-            proxy_ssl_name qprotect-pqc-verifier;
-            proxy_ssl_trusted_certificate /etc/nginx/certs/internal-ca/ca.crt;
-            proxy_ssl_verify on;
-            proxy_ssl_verify_depth 2;
-        }
-
         location / {
             access_by_lua_file /opt/openresty/nginx/lua/verify_session.lua;
             proxy_http_version 1.1;
+            proxy_set_header X-QProtect-MLDSA-Public "";
+            proxy_set_header X-QProtect-MLDSA-Token "";
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -197,6 +161,8 @@ http {
             proxy_http_version 1.1;
             proxy_set_header Host {{QPROTECT_UPSTREAM_HOST}};
             proxy_set_header Cookie "";
+            proxy_set_header X-QProtect-MLDSA-Public "";
+            proxy_set_header X-QProtect-MLDSA-Token "";
             proxy_set_header Connection "";
             proxy_pass https://qprotect_upstream/.well-known/jwks.json;
             proxy_ssl_server_name on;
@@ -206,22 +172,11 @@ http {
             proxy_ssl_verify_depth 2;
         }
 
-        location = /_qprotect_session_verify {
-            internal;
-            proxy_http_version 1.1;
-            proxy_set_header Host qprotect-pqc-verifier;
-            proxy_set_header Connection "";
-            proxy_pass https://qprotect_verifier/verify;
-            proxy_ssl_server_name on;
-            proxy_ssl_name qprotect-pqc-verifier;
-            proxy_ssl_trusted_certificate /etc/nginx/certs/internal-ca/ca.crt;
-            proxy_ssl_verify on;
-            proxy_ssl_verify_depth 2;
-        }
-
         location / {
             access_by_lua_file /opt/openresty/nginx/lua/verify_session.lua;
             proxy_http_version 1.1;
+            proxy_set_header X-QProtect-MLDSA-Public "";
+            proxy_set_header X-QProtect-MLDSA-Token "";
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

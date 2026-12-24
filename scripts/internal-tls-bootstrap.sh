@@ -10,7 +10,7 @@ if [[ -e "${tls_dir}/ca/ca.crt" || -e "${tls_dir}/ca-private/ca.key" ]]; then
   exit 1
 fi
 
-mkdir -p "${tls_dir}/ca" "${tls_dir}/ca-private" "${tls_dir}/login-app" "${tls_dir}/signer" "${tls_dir}/verifier"
+mkdir -p "${tls_dir}/ca" "${tls_dir}/ca-private" "${tls_dir}/login-app"
 umask 077
 openssl req -x509 -newkey rsa:3072 -nodes -sha256 -days 365 \
   -keyout "${tls_dir}/ca-private/ca.key" -out "${tls_dir}/ca/ca.crt" \
@@ -24,7 +24,6 @@ issue_cert() {
   local alt_names
   case "${name}" in
     login-app) alt_names="DNS:login-app,DNS:qprotect-login-hmac,DNS:qprotect-login-mldsa" ;;
-    signer) alt_names="DNS:qprotect-pqc-signer,DNS:qprotect-pqc-signer-local" ;;
     *) alt_names="DNS:${dns}" ;;
   esac
   printf 'subjectAltName=%s\nextendedKeyUsage=serverAuth\n' "${alt_names}" > "${dir}/extensions.cnf"
@@ -40,12 +39,10 @@ issue_cert() {
 }
 
 issue_cert login-app login-app
-issue_cert signer qprotect-pqc-signer
-issue_cert verifier qprotect-pqc-verifier
 docker run --rm -v "${tls_dir}/ca:/tls" eclipse-temurin:25-jre \
   keytool -importcert -noprompt -storetype PKCS12 -keystore /tls/truststore.p12 \
   -storepass "${password}" -alias qprotect-local-ca -file /tls/ca.crt >/dev/null 2>&1
 chmod -R a+rX "${tls_dir}"
-chmod 600 "${tls_dir}/ca-private/ca.key" "${tls_dir}"/{login-app,signer,verifier}/tls.key
+chmod 600 "${tls_dir}/ca-private/ca.key" "${tls_dir}/login-app/tls.key"
 
 echo "Generated development-only internal TLS certificates in ${tls_dir}"

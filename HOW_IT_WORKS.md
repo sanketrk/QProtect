@@ -112,5 +112,6 @@ interoperability across all clients and platforms, production readiness, or
 FIPS certification. Certificate issuance, key custody, HSM/KMS integration,
 HA, rotation, and release assurance remain separate operational concerns.
 
-The optional `pqc-signing` utility is a separate application signing
-integration. It is not required for the proxy's TLS handshake.
+LoginApp uses the JDK ML-DSA provider for application-token signing. QProtect
+verifies ML-DSA-65 in its native NGINX module. Neither component is part of
+the proxy's TLS handshake.
