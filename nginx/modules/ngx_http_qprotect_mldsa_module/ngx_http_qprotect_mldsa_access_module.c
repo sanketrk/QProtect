@@ -116,6 +116,16 @@ ngx_http_qp_mldsa_access_handler(ngx_http_request_t *r)
     ngx_uint_t public_duplicates, jws_duplicates;
     size_t len;
 
+    /* JWKS is fetched only through an internal NGINX subrequest. The Lua
+     * access phase marks it public, but the native pre-content handler can
+     * otherwise see the parent request context and reject it before proxying.
+     * The matching location is also guarded by NGINX's `internal` directive. */
+    if (r->internal && r->uri.len == sizeof("/_qprotect_jwks") - 1
+        && ngx_strncmp(r->uri.data, "/_qprotect_jwks",
+                       sizeof("/_qprotect_jwks") - 1) == 0) {
+        return NGX_DECLINED;
+    }
+
     ctx = ngx_http_get_module_ctx(r, ngx_http_qprotect_mldsa_module);
     if (ctx != NULL) {
         if (!ctx->done) return NGX_AGAIN;

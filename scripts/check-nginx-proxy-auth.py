@@ -51,6 +51,8 @@ def main() -> int:
             errors.append(f"{path}: auth failures are not rate-limited for logging")
         if 'set $qprotect_mldsa_result "";' not in source:
             errors.append(f"{path}: native verification result variable is not declared")
+        if 'proxy_set_header Accept "application/json";' not in source:
+            errors.append(f"{path}: internal JWKS proxy request must accept JSON")
         if 'log_by_lua_file /opt/openresty/nginx/lua/record_verify_failure.lua;' not in source:
             errors.append(f"{path}: native verification failures are not recorded")
     lua = Path("lua/verify_session.lua").read_text()
@@ -59,6 +61,8 @@ def main() -> int:
     if "unknown kid is rejected without a network refresh" not in lua:
         errors.append("lua/verify_session.lua: unknown JWKS kids must be rejected without a fetch")
     native = Path("nginx/modules/ngx_http_qprotect_mldsa_module/ngx_http_qprotect_mldsa_access_module.c").read_text()
+    if 'r->internal && r->uri.len == sizeof("/_qprotect_jwks") - 1' not in native:
+        errors.append("native verifier must permit the protected internal JWKS subrequest")
     failure_log = Path("lua/record_verify_failure.lua").read_text()
     if 'ngx_string("qprotect_mldsa_result")' not in native or '"invalid"' not in native:
         errors.append("native verifier result is not exposed to the failure counter")
