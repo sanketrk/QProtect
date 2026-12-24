@@ -41,6 +41,7 @@ http {
         listen 8443 ssl;
         server_name _;
         set $qprotect_session_decision "";
+        set $qprotect_mldsa_result "";
         add_header Strict-Transport-Security "max-age=31536000" always;
 
         ssl_protocols TLSv1.3;

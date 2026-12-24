@@ -7,5 +7,5 @@ COPY --from=pqc /opt/openssl-3.5.9 /opt/openssl-3.5.9
 COPY dashboard.py /app/dashboard.py
 COPY static /app/static
 USER 65532:65532
-EXPOSE 8080
+EXPOSE 8443
 CMD ["python", "/app/dashboard.py"]

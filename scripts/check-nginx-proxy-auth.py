@@ -49,6 +49,8 @@ def main() -> int:
             errors.append(f"{path}: missing atomic per-IP verifier in-flight counter")
         if 'lua_shared_dict qprotect_auth_failure_logs' not in source:
             errors.append(f"{path}: auth failures are not rate-limited for logging")
+        if 'set $qprotect_mldsa_result "";' not in source:
+            errors.append(f"{path}: native verification result variable is not declared")
         if 'log_by_lua_file /opt/openresty/nginx/lua/record_verify_failure.lua;' not in source:
             errors.append(f"{path}: native verification failures are not recorded")
     lua = Path("lua/verify_session.lua").read_text()
