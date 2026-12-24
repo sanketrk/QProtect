@@ -167,6 +167,6 @@ Certificate issuance, hardware or cloud key storage, high availability, rotation
 | [How QProtect works](docs/HOW_IT_WORKS.md) | [Deployment guide](docs/DEPLOYMENT.md) |
 | [Control and observation dashboard](qprotect-dashboard/README.md) | [Threat model](docs/THREAT_MODEL.md) |
 | [LoginApp demo](login-app/README.md) | [Production readiness](docs/PRODUCTION_READINESS.md) |
-| [Full-PQC scope](docs/FULL_PQC_PRODUCTION_SCOPE.md) | [Security reporting](SECURITY.md) |
+| [Full-PQC scope](docs/FULL_PQC_PRODUCTION_SCOPE.md) | [Security reporting](docs/project/SECURITY.md) |
 
-QProtect is licensed under Apache-2.0. See [CONTRIBUTING](CONTRIBUTING.md), [GOVERNANCE](GOVERNANCE.md), [SUPPORT](SUPPORT.md), [CODE_OF_CONDUCT](CODE_OF_CONDUCT.md), [NOTICE](NOTICE), and [LICENSE](LICENSE).
+QProtect is licensed under Apache-2.0. See [CONTRIBUTING](docs/project/CONTRIBUTING.md), [GOVERNANCE](docs/project/GOVERNANCE.md), [SUPPORT](docs/project/SUPPORT.md), [CODE_OF_CONDUCT](docs/project/CODE_OF_CONDUCT.md), [NOTICE](NOTICE), and [LICENSE](LICENSE).
