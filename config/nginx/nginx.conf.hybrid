@@ -70,6 +70,7 @@ http {
         }
 
         location /resource {
+            access_by_lua_file /opt/openresty/nginx/lua/verify_session.lua;
             proxy_http_version 1.1;
             proxy_ssl_protocols TLSv1.3;
             proxy_ssl_conf_command Groups X25519MLKEM768;

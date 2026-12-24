@@ -3,6 +3,19 @@ local chunk_size = 3000
 local max_chunks = 4
 local algorithm = "ML-DSA-65"
 local cookie_name = "QPROTECT_SESSION_MLDSA65"
+local issuer = "qprotect-login-app"
+local audience = "qprotect-session-proxy"
+
+-- Only the sign-in UI and session issuance/clearing routes are public.
+local function public_request()
+    local uri = ngx.var.uri
+    local method = ngx.req.get_method()
+    if (uri == "/" or uri == "/index.html" or uri == "/login.js")
+        and (method == "GET" or method == "HEAD") then
+        return true
+    end
+    return (uri == "/api/login" or uri == "/api/logout") and method == "POST"
+end
 
 -- Client-supplied copies of these internal headers must never reach the
 -- native verifier or the upstream service.
@@ -21,6 +34,10 @@ local function b64url_decode(value)
 end
 
 local function reject()
+    local accept = ngx.var.http_accept or ""
+    if accept:find("text/html", 1, true) then
+        return ngx.redirect("/index.html", ngx.HTTP_MOVED_TEMPORARILY)
+    end
     ngx.status = ngx.HTTP_UNAUTHORIZED
     ngx.header.content_type = "application/json"
     ngx.say('{"authenticated":false,"error":"invalid session"}')
@@ -139,8 +156,10 @@ local function verify_mldsa65(signature, kid, token)
     return true
 end
 
+if public_request() then return end
+
 local token, has_session_cookie = read_session_cookie()
-if not has_session_cookie then return end
+if not has_session_cookie then return reject() end
 if not token or #token > chunk_size * max_chunks then return reject() end
 
 local first_dot = token:find(".", 1, true)
@@ -161,6 +180,7 @@ local header = cjson.decode(header_json)
 local payload = cjson.decode(payload_json)
 if type(header) ~= "table" or header.alg ~= algorithm or header.typ ~= "JWT"
     or type(payload) ~= "table" or type(payload.sub) ~= "string"
+    or payload.iss ~= issuer or payload.aud ~= audience
     or type(payload.exp) ~= "number" or payload.exp <= ngx.time() then
     return reject()
 end

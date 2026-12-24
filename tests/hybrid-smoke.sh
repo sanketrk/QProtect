@@ -77,12 +77,19 @@ docker exec "${qprotect_id}" sh -lc \
   2>&1 | tee /tmp/qprotect-inbound-hybrid.txt
 grep -q "Negotiated TLS1.3 group: X25519MLKEM768" /tmp/qprotect-inbound-hybrid.txt
 
+docker exec qprotect-hybrid-test sh -lc \
+  'OPENSSL_CONF=/opt/openssl-3.5.9/ssl/openssl.cnf LD_LIBRARY_PATH=/opt/openssl-3.5.9/lib64 \
+   /opt/openssl-3.5.9/bin/openssl s_client -brief -connect qprotect-upstream:9443 \
+   -servername qprotect-upstream -tls1_3 -groups X25519MLKEM768 </dev/null' \
+  2>&1 | tee /tmp/qprotect-outbound-hybrid.txt
+grep -q "Negotiated TLS1.3 group: X25519MLKEM768" /tmp/qprotect-outbound-hybrid.txt
+
 printf 'GET /resource HTTP/1.0\r\nHost: localhost\r\n\r\n' |
   docker exec -i "${qprotect_id}" sh -lc \
     'OPENSSL_CONF=/opt/openssl-3.5.9/ssl/openssl.cnf LD_LIBRARY_PATH=/opt/openssl-3.5.9/lib64 \
      /opt/openssl-3.5.9/bin/openssl s_client -quiet -connect 127.0.0.1:8443 \
      -servername localhost -tls1_3 -groups X25519MLKEM768' \
   2>&1 | tee /tmp/qprotect-resource.txt
-grep -q "HTTP/1.1 200" /tmp/qprotect-resource.txt
+grep -q "HTTP/1.1 401" /tmp/qprotect-resource.txt
 
 echo "QProtect hybrid smoke test passed"

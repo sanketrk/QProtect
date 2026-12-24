@@ -38,6 +38,8 @@ import java.security.PublicKey;
 @RestController
 public class LoginController {
   private static final String JWS_ALGORITHM = "ML-DSA-65";
+  private static final String JWS_ISSUER = "qprotect-login-app";
+  private static final String JWS_AUDIENCE = "qprotect-session-proxy";
   private static final String COOKIE_NAME = "QPROTECT_SESSION_MLDSA65";
   private static final int COOKIE_CHUNK_SIZE = 3000;
   private static final int MAX_COOKIE_CHUNKS = 4;
@@ -108,7 +110,8 @@ public class LoginController {
     }
 
     long now = Instant.now().getEpochSecond();
-    String payload = "{\"sub\":\"" + escape(USERNAME) + "\",\"iat\":" + now + ",\"exp\":" + (now + 900)
+    String payload = "{\"iss\":\"" + JWS_ISSUER + "\",\"aud\":\"" + JWS_AUDIENCE
+        + "\",\"sub\":\"" + escape(USERNAME) + "\",\"iat\":" + now + ",\"exp\":" + (now + 900)
         + ",\"jti\":\"" + UUID.randomUUID() + "\"}";
     try {
       setChunkedCookies(signPayload(payload), response);
@@ -182,9 +185,12 @@ public class LoginController {
       byte[] signature = Base64.getUrlDecoder().decode(parts[2]);
       boolean valid = keyId instanceof String
           && verifyMlDsa((String) keyId, parts[0] + "." + parts[1], signature);
+      Object issuer = claims.get("iss");
+      Object audience = claims.get("aud");
       Object expiry = claims.get("exp");
       Object subject = claims.get("sub");
-      if (!valid || !(expiry instanceof Number) || ((Number) expiry).longValue() <= Instant.now().getEpochSecond()
+      if (!valid || !JWS_ISSUER.equals(issuer) || !JWS_AUDIENCE.equals(audience)
+          || !(expiry instanceof Number) || ((Number) expiry).longValue() <= Instant.now().getEpochSecond()
           || !(subject instanceof String)) return null;
       return (String) subject;
     } catch (Exception exception) {
