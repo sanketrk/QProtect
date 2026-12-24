@@ -13,7 +13,9 @@ navigation). Only the sign-in page and script, `POST /api/login`, and
 QProtect's local health/readiness probes remain available to platform checks.
 LoginApp also validates the token for `/api/session`.
 The workspace **Log out** button calls `POST /api/logout`, which expires the
-ML-DSA cookie chunks and returns the browser to the sign-in page.
+ML-DSA cookie chunks and the legacy unchunked cookie name, then returns the
+browser to the sign-in page. A copied bearer token remains valid until its
+15-minute expiry; this deployment has no shared token-revocation store.
 
 ```sh
 export DEMO_USERNAME='<choose-a-private-username>'

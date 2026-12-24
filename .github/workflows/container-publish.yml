@@ -21,6 +21,7 @@ jobs:
           python3 scripts/check-nginx-proxy-auth.py
           python3 scripts/check-build-pins.py
           python3 scripts/check-dashboard-rbac.py
+          python3 scripts/check-openshift-wiring.py
       - name: Load pinned source checksums
         run: cat config/build-sources.env >> "$GITHUB_ENV"
       - name: Run hybrid smoke test
@@ -96,7 +97,10 @@ jobs:
         run: |
           ref="${GITHUB_REF_NAME}"
           tag="${ref//\//-}"
+          pqc_tag="ghcr.io/${{ github.repository_owner }}/qprotect-full-pqc:${tag}"
+          pqc_digest="$(docker buildx imagetools inspect "${pqc_tag}" | awk '$1 == "Digest:" { print $2; exit }')"
+          test -n "${pqc_digest}"
           docker buildx build --push --platform linux/amd64,linux/arm64 \
-            --build-arg QPROTECT_PQC_IMAGE="ghcr.io/${{ github.repository_owner }}/qprotect-full-pqc:${tag}" \
+            --build-arg QPROTECT_PQC_IMAGE="ghcr.io/${{ github.repository_owner }}/qprotect-full-pqc@${pqc_digest}" \
             -t "ghcr.io/${{ github.repository_owner }}/qprotect-dashboard:${tag}" \
             ./qprotect-dashboard

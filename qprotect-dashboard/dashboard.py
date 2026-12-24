@@ -28,11 +28,12 @@ PROBE_PORT = os.environ.get("QPROTECT_PROBE_PORT", "443")
 LOGGER = logging.getLogger("qprotect-dashboard")
 DASHBOARD_TLS_CERT = os.environ.get("DASHBOARD_TLS_CERT_FILE", "")
 DASHBOARD_TLS_KEY = os.environ.get("DASHBOARD_TLS_KEY_FILE", "")
+PROBE_CA_FILE = os.environ.get("QPROTECT_PROBE_CA_FILE", "")
 PROBE_LOCK = threading.Lock()
 PROBE_TIMES = {}
 PROBE_SLOTS = threading.BoundedSemaphore(3)
 PROBE_PROFILES = {
-    "classical": ("classical.example", "ECDSA P-384 / classical"),
+    "classical": ("classical.example.invalid", "ECDSA P-384 / classical"),
     "mldsa44": ("mldsa44.example.internal", "ML-DSA-44"),
     "mldsa65": ("mldsa65.example.internal", "ML-DSA-65"),
 }
@@ -225,24 +226,37 @@ def run_probe(profile, client_ip):
     command = [
         openssl, "s_client", "-brief", "-msg", "-connect", f"{PROBE_SERVICE}:{port}",
         "-servername", sni, "-tls1_3", "-groups", "X25519MLKEM768",
+        "-verify_return_error", "-verify", "5", "-verify_hostname", sni,
+        "-CAfile", PROBE_CA_FILE,
     ]
+    return_code = -1
     try:
+        if not PROBE_CA_FILE or not os.path.isfile(PROBE_CA_FILE):
+            raise RuntimeError("TLS probe trust bundle is unavailable")
         completed = subprocess.run(command, input="", text=True, capture_output=True,
-                                   timeout=20, env=env)
+                                   timeout=20, env={
+                                       "PATH": "/opt/openssl-3.5.9/bin:/usr/bin:/bin",
+                                       "OPENSSL_CONF": env["OPENSSL_CONF"],
+                                       "OPENSSL_MODULES": env["OPENSSL_MODULES"],
+                                       "LD_LIBRARY_PATH": env["LD_LIBRARY_PATH"],
+                                   })
+        return_code = completed.returncode
         log = (completed.stdout + "\n" + completed.stderr).strip()
     except Exception as error:
         LOGGER.exception("TLS probe failed")
         log = type(error).__name__
     finally:
         PROBE_SLOTS.release()
-    succeeded = "CONNECTION ESTABLISHED" in log and "Negotiated TLS1.3 group: X25519MLKEM768" in log
+    succeeded = (return_code == 0 and "Verification: OK" in log
+                 and "CONNECTION ESTABLISHED" in log
+                 and "Negotiated TLS1.3 group: X25519MLKEM768" in log)
     signature = next((text for text in ("mldsa44", "mldsa65", "ecdsa_secp384r1_sha384")
                       if text.lower() in log.lower()), "not identified")
     lines = [line for line in log.splitlines()
              if any(marker in line for marker in (
                  "Handshake", "Certificate chain", "CONNECTION ESTABLISHED",
                  "Protocol version", "Ciphersuite", "Peer certificate", "Signature type",
-                 "Negotiated TLS1.3 group", "Verification error", "DONE"))]
+                 "Negotiated TLS1.3 group", "Verification", "DONE"))]
     return {
         "profile": profile,
         "label": label,
@@ -397,6 +411,8 @@ if __name__ == "__main__":
         raise SystemExit("DASHBOARD_USERNAME and DASHBOARD_PASSWORD must be set")
     if not DASHBOARD_TLS_CERT or not DASHBOARD_TLS_KEY:
         raise SystemExit("DASHBOARD_TLS_CERT_FILE and DASHBOARD_TLS_KEY_FILE must be set")
+    if not PROBE_CA_FILE or not os.path.isfile(PROBE_CA_FILE):
+        raise SystemExit("QPROTECT_PROBE_CA_FILE must point to the probe trust bundle")
     server = ThreadingHTTPServer(("0.0.0.0", 8443), Handler)
     tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls_context.minimum_version = ssl.TLSVersion.TLSv1_2

@@ -13,6 +13,8 @@ thread_pool qprotect_mldsa_verify threads=4 max_queue=256;
 http {
     lua_shared_dict qprotect_jwks 128k;
     lua_shared_dict qprotect_login_limit 1m;
+    lua_shared_dict qprotect_verify_failures 1m;
+    log_by_lua_file /opt/openresty/nginx/lua/record_verify_failure.lua;
     include /opt/openresty/nginx/conf/mime.types;
     default_type application/octet-stream;
     server_tokens off;

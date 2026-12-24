@@ -12,6 +12,7 @@ spec:
       labels:
         app: qprotect-full-pqc
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         seccompProfile:
@@ -20,6 +21,11 @@ spec:
         - name: qprotect
           image: registry.example.invalid/qprotect@sha256:CHANGE_ME
           imagePullPolicy: Always
+          env:
+            - name: QPROTECT_UPSTREAM_HOST
+              value: login-app
+            - name: QPROTECT_UPSTREAM_PORT
+              value: "8443"
           ports:
             - name: https
               containerPort: 8443
@@ -65,15 +71,19 @@ spec:
         - name: classical
           secret:
             secretName: qprotect-classical
+            defaultMode: 0440
         - name: mldsa44
           secret:
             secretName: qprotect-mldsa44
+            defaultMode: 0440
         - name: mldsa65
           secret:
             secretName: qprotect-mldsa65
+            defaultMode: 0440
         - name: internal-ca
           secret:
             secretName: qprotect-internal-ca
+            defaultMode: 0440
         - name: nginx-logs
           emptyDir: {}
         - name: tmp

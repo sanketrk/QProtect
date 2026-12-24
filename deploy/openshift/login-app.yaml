@@ -1,0 +1,123 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: login-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: login-app
+  template:
+    metadata:
+      labels:
+        app: login-app
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: login-app
+          image: registry.example.invalid/qprotect-login-app@sha256:CHANGE_ME
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: https
+              containerPort: 8443
+          env:
+            - name: DEMO_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: qprotect-login-auth
+                  key: username
+            - name: DEMO_PASSWORD_BCRYPT
+              valueFrom:
+                secretKeyRef:
+                  name: qprotect-login-auth
+                  key: passwordBcrypt
+            - name: QPROTECT_SESSION_JWS_KEY_ID
+              value: login-session-65
+            - name: QPROTECT_SIGNING_KEYS
+              value: /etc/qprotect/signing
+            - name: SERVER_PORT
+              value: "8443"
+            - name: HOME
+              value: /tmp
+            - name: SERVER_SSL_ENABLED
+              value: "true"
+            - name: SERVER_SSL_KEY_STORE
+              value: file:/etc/qprotect/tls/tls.p12
+            - name: SERVER_SSL_KEY_STORE_TYPE
+              value: PKCS12
+            - name: SERVER_SSL_KEY_STORE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: qprotect-login-tls
+                  key: keyStorePassword
+          volumeMounts:
+            - name: signing
+              mountPath: /etc/qprotect/signing
+              readOnly: true
+            - name: tls
+              mountPath: /etc/qprotect/tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet:
+              scheme: HTTPS
+              path: /api/health
+              port: https
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              scheme: HTTPS
+              path: /api/health
+              port: https
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+      volumes:
+        - name: signing
+          secret:
+            secretName: qprotect-login-signing
+            defaultMode: 0440
+            items:
+              - key: private-key
+                path: login-session-65/ml_dsa_65.key
+              - key: public-key
+                path: login-session-65/ml_dsa_65.pub
+        - name: tls
+          secret:
+            secretName: qprotect-login-tls
+            defaultMode: 0440
+            items:
+              - key: tls.p12
+                path: tls.p12
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: login-app
+spec:
+  selector:
+    app: login-app
+  ports:
+    - name: https
+      port: 8443
+      targetPort: https

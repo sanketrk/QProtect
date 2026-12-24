@@ -22,6 +22,7 @@ typedef struct {
 } ngx_http_qp_mldsa_ctx_t;
 
 static ngx_int_t ngx_http_qp_mldsa_postconfiguration(ngx_conf_t *cf);
+static ngx_int_t ngx_http_qp_mldsa_preconfiguration(ngx_conf_t *cf);
 static ngx_int_t ngx_http_qp_mldsa_access_handler(ngx_http_request_t *r);
 static ngx_table_elt_t *ngx_http_qp_mldsa_find_header(ngx_http_request_t *r,
     const char *name, size_t name_len, ngx_uint_t *duplicates);
@@ -30,12 +31,15 @@ static void ngx_http_qp_mldsa_thread_done(ngx_event_t *event);
 static ngx_int_t ngx_http_qp_mldsa_verify(ngx_http_qp_mldsa_ctx_t *ctx);
 static ngx_int_t ngx_http_qp_mldsa_decode(const u_char *src, size_t src_len,
     unsigned char *dst, size_t expected_len);
+static void ngx_http_qp_mldsa_set_result(ngx_http_request_t *r, const char *value);
 
 static ngx_str_t ngx_http_qp_mldsa_pool_name = ngx_string("qprotect_mldsa_verify");
 static ngx_str_t ngx_http_qp_mldsa_decision_name = ngx_string("qprotect_session_decision");
+static ngx_str_t ngx_http_qp_mldsa_result_name = ngx_string("qprotect_mldsa_result");
+static ngx_uint_t ngx_http_qp_mldsa_result_index = NGX_CONF_UNSET_UINT;
 
 static ngx_http_module_t ngx_http_qp_mldsa_module_ctx = {
-    NULL,
+    ngx_http_qp_mldsa_preconfiguration,
     ngx_http_qp_mldsa_postconfiguration,
     NULL,
     NULL,
@@ -44,6 +48,16 @@ static ngx_http_module_t ngx_http_qp_mldsa_module_ctx = {
     NULL,
     NULL
 };
+
+static ngx_int_t
+ngx_http_qp_mldsa_preconfiguration(ngx_conf_t *cf)
+{
+    ngx_http_variable_t *variable;
+
+    variable = ngx_http_add_variable(cf, &ngx_http_qp_mldsa_result_name,
+                                     NGX_HTTP_VAR_CHANGEABLE | NGX_HTTP_VAR_NOCACHEABLE);
+    return variable == NULL ? NGX_ERROR : NGX_OK;
+}
 
 ngx_module_t ngx_http_qprotect_mldsa_module = {
     NGX_MODULE_V1,
@@ -67,10 +81,28 @@ ngx_http_qp_mldsa_postconfiguration(ngx_conf_t *cf)
     ngx_http_handler_pt *handler;
 
     cmcf = ngx_http_conf_get_module_main_conf(cf, ngx_http_core_module);
+    ngx_http_qp_mldsa_result_index = ngx_http_get_variable_index(
+        cf, &ngx_http_qp_mldsa_result_name);
+    if (ngx_http_qp_mldsa_result_index == NGX_ERROR) return NGX_ERROR;
     handler = ngx_array_push(&cmcf->phases[NGX_HTTP_PRECONTENT_PHASE].handlers);
     if (handler == NULL) return NGX_ERROR;
     *handler = ngx_http_qp_mldsa_access_handler;
     return NGX_OK;
+}
+
+static void
+ngx_http_qp_mldsa_set_result(ngx_http_request_t *r, const char *value)
+{
+    ngx_http_variable_value_t *variable;
+
+    if (ngx_http_qp_mldsa_result_index == NGX_CONF_UNSET_UINT) return;
+    variable = &r->variables[ngx_http_qp_mldsa_result_index];
+    variable->data = (u_char *) value;
+    variable->len = ngx_strlen(value);
+    variable->valid = 1;
+    variable->no_cacheable = 1;
+    variable->not_found = 0;
+    variable->escape = 0;
 }
 
 static ngx_int_t
@@ -87,7 +119,11 @@ ngx_http_qp_mldsa_access_handler(ngx_http_request_t *r)
     ctx = ngx_http_get_module_ctx(r, ngx_http_qprotect_mldsa_module);
     if (ctx != NULL) {
         if (!ctx->done) return NGX_AGAIN;
-        if (ctx->failed) return NGX_HTTP_SERVICE_UNAVAILABLE;
+        if (ctx->failed) {
+            ngx_http_qp_mldsa_set_result(r, "backend_error");
+            return NGX_HTTP_SERVICE_UNAVAILABLE;
+        }
+        ngx_http_qp_mldsa_set_result(r, ctx->valid ? "valid" : "invalid");
         return ctx->valid ? NGX_OK : NGX_HTTP_UNAUTHORIZED;
     }
 

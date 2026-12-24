@@ -105,6 +105,10 @@ public class LoginController {
       @RequestParam String password,
       HttpServletRequest request,
       HttpServletResponse response) {
+    if (username.length() > 128 || password.length() > 256) {
+      response.setStatus(400);
+      return Map.of("authenticated", false, "error", "credential input is too long");
+    }
     if (!sameOrigin(request)) {
       response.setStatus(403);
       return Map.of("authenticated", false, "error", "origin not allowed");
@@ -137,7 +141,6 @@ public class LoginController {
       claims.put("sub", USERNAME);
       claims.put("iat", now);
       claims.put("exp", now + 900);
-      claims.put("jti", UUID.randomUUID().toString());
       setChunkedCookies(signPayload(claims), response);
     } catch (Exception exception) {
       response.setStatus(503);
@@ -157,6 +160,7 @@ public class LoginController {
       response.setStatus(403);
       return Map.of("authenticated", false, "error", "origin not allowed");
     }
+    clearCookie(COOKIE_NAME, response);
     for (int index = 0; index < MAX_COOKIE_CHUNKS; index++) {
       clearCookie(COOKIE_NAME + "_" + index, response);
     }
@@ -465,6 +469,7 @@ public class LoginController {
   }
 
   private void setChunkedCookies(String token, HttpServletResponse response) {
+    clearCookie(COOKIE_NAME, response);
     if (token.isBlank() || token.length() > COOKIE_CHUNK_SIZE * MAX_COOKIE_CHUNKS) {
       throw new IllegalStateException("session JWS is too large to fit in cookies");
     }

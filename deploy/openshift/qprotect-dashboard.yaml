@@ -50,6 +50,11 @@ spec:
         app: qprotect-dashboard
     spec:
       serviceAccountName: qprotect-dashboard
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: dashboard
           image: registry.example.invalid/qprotect-dashboard@sha256:CHANGE_ME
@@ -76,21 +81,30 @@ spec:
               value: /etc/qprotect-dashboard/tls/tls.crt
             - name: DASHBOARD_TLS_KEY_FILE
               value: /etc/qprotect-dashboard/tls/tls.key
+            - name: QPROTECT_PROBE_CA_FILE
+              value: /etc/qprotect-dashboard/probe-ca/ca.crt
           volumeMounts:
             - name: dashboard-tls
               mountPath: /etc/qprotect-dashboard/tls
+              readOnly: true
+            - name: probe-ca
+              mountPath: /etc/qprotect-dashboard/probe-ca
               readOnly: true
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             runAsNonRoot: true
-            runAsUser: 65532
             capabilities:
               drop: ["ALL"]
       volumes:
         - name: dashboard-tls
           secret:
             secretName: qprotect-dashboard-tls
+            defaultMode: 0440
+        - name: probe-ca
+          secret:
+            secretName: qprotect-probe-ca
+            defaultMode: 0440
 ---
 apiVersion: v1
 kind: Service

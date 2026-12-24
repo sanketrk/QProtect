@@ -41,6 +41,23 @@ def check(path: Path) -> list[str]:
 
 def main() -> int:
     errors = [error for path in FILES for error in check(path)]
+    for path in FILES:
+        source = path.read_text()
+        if 'lua_shared_dict qprotect_verify_failures' not in source:
+            errors.append(f"{path}: missing per-IP verifier failure counter")
+        if 'log_by_lua_file /opt/openresty/nginx/lua/record_verify_failure.lua;' not in source:
+            errors.append(f"{path}: native verification failures are not recorded")
+    lua = Path("lua/verify_session.lua").read_text()
+    if 'uri == "/stub_status"' in lua:
+        errors.append("lua/verify_session.lua: stub_status must not bypass session authorization")
+    if "unknown kid is rejected without a network refresh" not in lua:
+        errors.append("lua/verify_session.lua: unknown JWKS kids must be rejected without a fetch")
+    native = Path("nginx/modules/ngx_http_qprotect_mldsa_module/ngx_http_qprotect_mldsa_access_module.c").read_text()
+    failure_log = Path("lua/record_verify_failure.lua").read_text()
+    if 'ngx_string("qprotect_mldsa_result")' not in native or '"invalid"' not in native:
+        errors.append("native verifier result is not exposed to the failure counter")
+    if 'ngx.var.qprotect_mldsa_result ~= "invalid"' not in failure_log:
+        errors.append("native verification failures are not counted by client IP")
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
