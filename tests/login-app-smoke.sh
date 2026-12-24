@@ -26,6 +26,8 @@ docker build \
   --build-arg QPROTECT_BUILD_PROFILE=hybrid \
   -t qprotect:hybrid .
 scripts/internal-tls-bootstrap.sh
+mkdir -p "${cert_dir}/upstream-ca"
+cp "${QPROTECT_LOCAL_TLS_DIR}/ca/ca.crt" "${cert_dir}/upstream-ca/tls.crt"
 mkdir -p "${signing_key_dir}"
 docker run --rm --user 0 -v "${signing_key_dir}:/keys" \
   --entrypoint /opt/openssl-3.5.9/bin/openssl qprotect:hybrid \
@@ -66,6 +68,7 @@ docker run -d --name qprotect-login-proxy-smoke --network qprotect-login-test-sm
   -p 127.0.0.1:19448:8443 \
   -v "${cert_dir}/public-ecdsa:/etc/nginx/certs/public-ecdsa:ro" \
   -v "${QPROTECT_LOCAL_TLS_DIR}/ca:/etc/nginx/certs/internal-ca:ro" \
+  -v "${cert_dir}/upstream-ca:/etc/nginx/certs/upstream-ca:ro" \
   qprotect:hybrid >/dev/null
 
 for i in $(seq 1 30); do
@@ -75,7 +78,7 @@ for i in $(seq 1 30); do
 done
 for i in $(seq 1 30); do
   if docker exec qprotect-login-proxy-smoke curl -kfsS \
-    https://qprotect-login-mldsa:8443/api/health >/dev/null 2>&1; then break; fi
+    https://127.0.0.1:8443/index.html >/dev/null 2>&1; then break; fi
   sleep 1
 done
 
@@ -85,6 +88,11 @@ docker exec qprotect-login-proxy-smoke sh -lc \
    -servername localhost -tls1_3 -groups X25519MLKEM768 </dev/null' \
   2>&1 | tee /tmp/qprotect-login-transport.txt
 grep -q "Negotiated TLS1.3 group: X25519MLKEM768" /tmp/qprotect-login-transport.txt
+
+docker exec qprotect-login-proxy-smoke sh -lc \
+  'printf "GET /api/workload HTTP/1.0\r\nHost: localhost\r\n\r\n" | timeout 20s env OPENSSL_CONF=/opt/openssl-3.5.9/ssl/openssl.cnf LD_LIBRARY_PATH=/opt/openssl-3.5.9/lib64 /opt/openssl-3.5.9/bin/openssl s_client -quiet -connect 127.0.0.1:8443 -servername localhost -tls1_3 -groups X25519MLKEM768' \
+  2>&1 | tee /tmp/qprotect-session-missing.txt
+grep -q 'HTTP/1.1 401' /tmp/qprotect-session-missing.txt
 
 docker exec qprotect-login-proxy-smoke sh -lc \
   'printf "POST /api/login HTTP/1.0\r\nHost: localhost\r\nOrigin: https://localhost\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 27\r\n\r\nusername=demo&password=demo" | timeout 20s env OPENSSL_CONF=/opt/openssl-3.5.9/ssl/openssl.cnf LD_LIBRARY_PATH=/opt/openssl-3.5.9/lib64 /opt/openssl-3.5.9/bin/openssl s_client -quiet -connect 127.0.0.1:8443 -servername localhost -tls1_3 -groups X25519MLKEM768' \
