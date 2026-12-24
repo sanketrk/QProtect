@@ -1,30 +1,4 @@
 local cjson = require "cjson.safe"
-local ffi = require "ffi"
-
-ffi.cdef[[
-typedef struct evp_md_st EVP_MD;
-typedef struct evp_pkey_st EVP_PKEY;
-typedef struct evp_pkey_ctx_st EVP_PKEY_CTX;
-typedef struct evp_md_ctx_st EVP_MD_CTX;
-typedef struct bio_st BIO;
-const EVP_MD *EVP_sha256(void);
-unsigned char *HMAC(const EVP_MD *evp_md, const void *key, int key_len,
-                    const unsigned char *d, size_t n,
-                    unsigned char *md, unsigned int *md_len);
-int CRYPTO_memcmp(const void *a, const void *b, size_t len);
-BIO *BIO_new_file(const char *filename, const char *mode);
-int BIO_free(BIO *bio);
-EVP_PKEY *PEM_read_bio_PUBKEY(BIO *bio, EVP_PKEY **key, void *callback, void *userdata);
-void EVP_PKEY_free(EVP_PKEY *key);
-EVP_MD_CTX *EVP_MD_CTX_new(void);
-void EVP_MD_CTX_free(EVP_MD_CTX *ctx);
-int EVP_DigestVerifyInit(EVP_MD_CTX *ctx, EVP_PKEY_CTX **pctx, const EVP_MD *type,
-                         void *engine, EVP_PKEY *pkey);
-int EVP_DigestVerify(EVP_MD_CTX *ctx, const unsigned char *signature, size_t signature_len,
-                     const unsigned char *data, size_t data_len);
-]]
-
-local crypto = ffi.load("/opt/openssl-3.5.9/lib64/libcrypto.so")
 local chunk_size = 3000
 local max_chunks = 4
 local algorithm = os.getenv("QPROTECT_SESSION_JWS_ALGORITHM") or "HS256"
@@ -96,52 +70,85 @@ local function read_session_cookie()
     return table.concat(token), true
 end
 
-local function verify_hs256(signing_input, signature)
-    local secret = os.getenv("QPROTECT_SESSION_JWS_HMAC_KEY")
-    local key = secret and ngx.decode_base64(secret) or nil
-    if not key or #key < 32 then
-        ngx.log(ngx.ERR, "session HMAC key is missing or invalid")
+local function verify_remote(jws)
+    local response = ngx.location.capture("/_qprotect_session_verify", {
+        method = ngx.HTTP_POST,
+        body = cjson.encode({ jws = jws }),
+    })
+    if not response or response.status ~= ngx.HTTP_OK or type(response.body) ~= "string" then
+        ngx.log(ngx.ERR, "session verification service failed; status=", response and response.status or "none")
         return nil, "unavailable"
     end
-    if #signature ~= 32 then return false end
-    local digest = ffi.new("unsigned char[32]")
-    local digest_len = ffi.new("unsigned int[1]")
-    local result = crypto.HMAC(crypto.EVP_sha256(), key, #key,
-        signing_input, #signing_input, digest, digest_len)
-    return result ~= nil and digest_len[0] == 32
-        and crypto.CRYPTO_memcmp(digest, signature, 32) == 0
+    local result = cjson.decode(response.body)
+    if type(result) ~= "table" or type(result.valid) ~= "boolean" then return nil, "unavailable" end
+    return result.valid
 end
 
-local function verify_mldsa87(signing_input, signature, kid)
-    local expected_kid = os.getenv("QPROTECT_SESSION_JWS_KEY_ID")
-    local public_key_path = os.getenv("QPROTECT_SESSION_JWS_PUBLIC_KEY")
-    if not expected_kid or expected_kid == "" or not public_key_path or public_key_path == "" then
-        ngx.log(ngx.ERR, "ML-DSA session public key configuration is missing")
+local function verify_mldsa87(signing_input, signature, kid, token)
+    if type(kid) ~= "string" or #kid == 0 or #kid > 128 or #signature ~= 4627 then return false end
+    local cache = ngx.shared.qprotect_jwks
+    if not cache then return nil, "unavailable" end
+    local ttl = tonumber(os.getenv("QPROTECT_SESSION_JWKS_CACHE_TTL_SECONDS")) or 300
+    ttl = math.max(5, math.min(ttl, 3600))
+
+    local function fetch_jwks()
+        local res = ngx.location.capture("/_qprotect_jwks")
+        if not res or res.status ~= ngx.HTTP_OK or type(res.body) ~= "string" or #res.body > 65536 then
+            ngx.log(ngx.ERR, "session JWKS subrequest failed; status=", res and res.status or "none",
+                " body_length=", res and res.body and #res.body or 0)
+            return nil
+        end
+        local document = cjson.decode(res.body)
+        if type(document) ~= "table" or type(document.keys) ~= "table" then
+            ngx.log(ngx.ERR, "session JWKS response is not a key set")
+            return nil
+        end
+        local valid = {}
+        for _, jwk in ipairs(document.keys) do
+            if type(jwk) == "table" and jwk.kty == "AKP" and jwk.alg == "ML-DSA-87"
+                and type(jwk.kid) == "string" and #jwk.kid > 0 and #jwk.kid <= 128
+                and type(jwk.pub) == "string" and jwk.priv == nil
+                and (jwk.use == nil or jwk.use == "sig") then
+                local can_verify = true
+                if jwk.key_ops ~= nil then
+                    can_verify = false
+                    if type(jwk.key_ops) == "table" then
+                        for _, op in ipairs(jwk.key_ops) do if op == "verify" then can_verify = true end end
+                    end
+                end
+                local raw = can_verify and b64url_decode(jwk.pub) or nil
+                if raw and #raw == 2592 then valid[jwk.kid] = jwk.pub end
+            end
+        end
+        local encoded = cjson.encode(valid)
+        if not encoded or not cache:set("keys", encoded, ttl) then
+            ngx.log(ngx.ERR, "could not cache session JWKS")
+            return nil
+        end
+        return valid
+    end
+
+    local encoded = cache:get("keys")
+    local keys = encoded and cjson.decode(encoded) or nil
+    if type(keys) ~= "table" then keys = fetch_jwks() end
+    if not keys then
+        ngx.log(ngx.ERR, "could not retrieve a valid session JWKS")
         return nil, "unavailable"
     end
-    if kid ~= expected_kid or #signature ~= 4627 then return false end
-    local bio = crypto.BIO_new_file(public_key_path, "r")
-    if bio == nil then
-        ngx.log(ngx.ERR, "could not open ML-DSA session public key")
-        return nil, "unavailable"
+    if keys[kid] == nil then
+        -- Unknown key IDs can indicate rotation. Throttle refreshes across workers.
+        if cache:add("refresh-lock", true, 5) then
+            keys = fetch_jwks()
+            if not keys then return nil, "unavailable" end
+        else
+            ngx.sleep(0.01)
+            encoded = cache:get("keys")
+            keys = encoded and cjson.decode(encoded) or keys
+        end
     end
-    local public_key = crypto.PEM_read_bio_PUBKEY(bio, nil, nil, nil)
-    crypto.BIO_free(bio)
-    if public_key == nil then
-        ngx.log(ngx.ERR, "could not parse ML-DSA session public key")
-        return nil, "unavailable"
-    end
-    local ctx = crypto.EVP_MD_CTX_new()
-    if ctx == nil then
-        crypto.EVP_PKEY_free(public_key)
-        return nil, "unavailable"
-    end
-    local initialized = crypto.EVP_DigestVerifyInit(ctx, nil, nil, nil, public_key) == 1
-    local verified = initialized and crypto.EVP_DigestVerify(ctx, signature, #signature,
-        signing_input, #signing_input) == 1
-    crypto.EVP_MD_CTX_free(ctx)
-    crypto.EVP_PKEY_free(public_key)
-    return verified
+    local encoded_public = keys[kid]
+    if not encoded_public then return false end
+    return verify_remote(token)
 end
 
 local token, has_session_cookie = read_session_cookie()
@@ -173,9 +180,10 @@ end
 local signing_input = encoded_header .. "." .. encoded_payload
 local verified, status
 if algorithm == "HS256" then
-    verified, status = verify_hs256(signing_input, signature)
+    if #signature ~= 32 then return reject() end
+    verified, status = verify_remote(token)
 elseif algorithm == "ML-DSA-87" then
-    verified, status = verify_mldsa87(signing_input, signature, header.kid)
+    verified, status = verify_mldsa87(signing_input, signature, header.kid, token)
 else
     ngx.log(ngx.ERR, "unsupported configured session JWS algorithm: ", algorithm)
     return ngx.exit(ngx.HTTP_SERVICE_UNAVAILABLE)

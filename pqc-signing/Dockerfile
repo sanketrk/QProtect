@@ -16,5 +16,5 @@ RUN mkdir -p /etc/qprotect/signing /tmp && chown -R 1001:0 /etc/qprotect/signing
 USER 1001
 EXPOSE 9445
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD curl -fsS http://127.0.0.1:9445/healthz || exit 1
+  CMD sh -c 'curl -kfsS "https://127.0.0.1:${QPROTECT_SIGNER_PORT:-9445}/healthz" || exit 1'
 CMD ["/usr/local/bin/qprotect-signer"]

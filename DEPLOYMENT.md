@@ -93,43 +93,51 @@ For private packages, authenticate:
 echo "$GITHUB_TOKEN" | docker login ghcr.io -u USERNAME --password-stdin
 ```
 
-## Local hybrid prebuilt-style Compose boot
+## Local LoginApp Compose demo
 
-This example uses published/push-result image names and local test certificates.
-It is a demonstration, not a production deployment.
+This stack runs LoginApp over TLS and separates signing from verification. The
+signer is the only service with ML-DSA private keys; QProtect and LoginApp talk
+to the signer and verifier over certificate-validated TLS. Generated TLS
+materials are development-only.
 
-Certificate generation is included for the hybrid example:
-
-- `scripts/prebuilt-hybrid-bootstrap.sh` creates
-  `prebuilt-certs/public-ecdsa/tls.{crt,key}` for `localhost` using an ECDSA
-  P-384 key.
-- It copies the public certificate to
-  `prebuilt-certs/upstream-ca/tls.crt`.
-- The script is for local test PKI only. Replace it with enterprise-issued
-  certificates and approved key handling for a real deployment.
+Build local images and create certificates:
 
 ```sh
 cd /path/to/QProtect
-chmod +x scripts/prebuilt-hybrid-bootstrap.sh
+export OPENSSL_SHA256='<approved-openssl-sha256>'
+export OPENRESTY_SHA256='<approved-openresty-sha256>'
+docker build --build-arg OPENSSL_SHA256="$OPENSSL_SHA256" \
+  --build-arg OPENRESTY_SHA256="$OPENRESTY_SHA256" \
+  --build-arg QPROTECT_BUILD_PROFILE=hybrid -t qprotect:hybrid .
+docker build -t qprotect-login-app:latest ./login-app
 ./scripts/prebuilt-hybrid-bootstrap.sh
-
-docker compose -f docker-compose.prebuilt-hybrid.yml pull
-docker compose -f docker-compose.prebuilt-hybrid.yml up -d
+./scripts/internal-tls-bootstrap.sh
 ```
 
-Open `https://localhost:9448` and accept only the locally generated test
-certificate. The LoginApp demo credentials are configured only for this local
-Compose demonstration.
-
-To stop:
+For HS256, provide one base64-encoded key to LoginApp and the verifier:
 
 ```sh
-docker compose -f docker-compose.prebuilt-hybrid.yml down
+export QPROTECT_SESSION_JWS_ALGORITHM=HS256
+export QPROTECT_SESSION_JWS_HMAC_KEY="$(openssl rand -base64 32 | tr -d '\n')"
+docker compose -f docker-compose.prebuilt-hybrid.yml up -d --build
 ```
 
-The full-PQC profiles, ML-DSA certificates, browser support, HSM/KMS integration,
-certificate trust, signing utility, and production identity policies require
-separate validation and are not covered by this local Compose example.
+For ML-DSA-87, set the algorithm and create the signing key plus verifier-only
+public-key copy before starting Compose:
+
+```sh
+export QPROTECT_SESSION_JWS_ALGORITHM=ML-DSA-87
+./scripts/session-signing-key-bootstrap.sh
+docker compose -f docker-compose.prebuilt-hybrid.yml up -d --build
+```
+
+Open `https://localhost:9448` and sign in with `demo/demo`. Stop the stack with
+`docker compose -f docker-compose.prebuilt-hybrid.yml down`.
+
+For OpenShift, use `pqc-signing/openshift.yaml` for separate TLS-protected
+signer and verifier services. Create the named signer, verifier, public-key,
+internal-CA, and optional HMAC Secrets from your deployment PKI and key
+management process before applying the manifests.
 
 ### Full-PQC test certificates
 
