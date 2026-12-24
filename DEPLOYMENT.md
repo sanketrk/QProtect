@@ -95,10 +95,10 @@ echo "$GITHUB_TOKEN" | docker login ghcr.io -u USERNAME --password-stdin
 
 ## Local LoginApp Compose demo
 
-This stack runs LoginApp over TLS and separates signing from verification. The
-signer is the only service with ML-DSA private keys; QProtect and LoginApp talk
-to the signer and verifier over certificate-validated TLS. Generated TLS
-materials are development-only.
+This stack runs LoginApp over TLS. LoginApp uses the JDK 25 ML-DSA provider to
+sign tokens directly from a read-only mounted key directory and publishes the
+public keys as JWKS. QProtect verifies ML-DSA-65 in its native NGINX module.
+Generated TLS materials are development-only.
 
 Build local images and create certificates:
 
@@ -114,19 +114,12 @@ docker build -t qprotect-login-app:latest ./login-app
 ./scripts/internal-tls-bootstrap.sh
 ```
 
-For HS256, provide one base64-encoded key to LoginApp and the verifier:
+Create the LoginApp ML-DSA-65 signing key before starting Compose. LoginApp
+publishes the matching public key through JWKS;
+QProtect fetches and caches it for local native verification:
 
 ```sh
-export QPROTECT_SESSION_JWS_ALGORITHM=HS256
-export QPROTECT_SESSION_JWS_HMAC_KEY="$(openssl rand -base64 32 | tr -d '\n')"
-docker compose -f docker-compose.prebuilt-hybrid.yml up -d --build
-```
-
-For ML-DSA-87, set the algorithm and create the signing key plus verifier-only
-public-key copy before starting Compose:
-
-```sh
-export QPROTECT_SESSION_JWS_ALGORITHM=ML-DSA-87
+export QPROTECT_SESSION_JWS_KEY_ID=login-session-65
 ./scripts/session-signing-key-bootstrap.sh
 docker compose -f docker-compose.prebuilt-hybrid.yml up -d --build
 ```
@@ -134,10 +127,10 @@ docker compose -f docker-compose.prebuilt-hybrid.yml up -d --build
 Open `https://localhost:9448` and sign in with `demo/demo`. Stop the stack with
 `docker compose -f docker-compose.prebuilt-hybrid.yml down`.
 
-For OpenShift, use `pqc-signing/openshift.yaml` for separate TLS-protected
-signer and verifier services. Create the named signer, verifier, public-key,
-internal-CA, and optional HMAC Secrets from your deployment PKI and key
-management process before applying the manifests.
+For OpenShift, mount the ML-DSA key Secret read-only into LoginApp and
+configure `QPROTECT_SIGNING_KEYS` and `QPROTECT_SESSION_JWS_KEY_ID`. Create the
+ML-DSA public-key and internal-CA Secrets from your deployment PKI
+and key-management process before applying the manifests.
 
 ### Full-PQC test certificates
 

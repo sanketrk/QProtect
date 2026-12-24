@@ -3,46 +3,40 @@
 Browser-facing test application for QProtect.
 
 The demo login issues a short-lived JWS in `HttpOnly`, `Secure`, `SameSite=Strict`
-cookies. Tokens are split into 3,000-character chunks with distinct prefixes
-(`QPROTECT_SESSION_HS256_0` or `QPROTECT_SESSION_MLDSA87_0`, then `_1`, and so on);
-QProtect requires contiguous, unique chunks,
-reassembles the token, verifies it, and only then forwards the request. LoginApp
+cookies. Tokens are split into 3,000-character chunks named
+`QPROTECT_SESSION_MLDSA65_0`, `QPROTECT_SESSION_MLDSA65_1`, and so on. QProtect
+requires contiguous, unique chunks, reassembles the token, verifies it, and
+only then forwards the request. LoginApp
 also reassembles and validates it for `/api/session`.
-Algorithm-specific names keep HMAC and ML-DSA sessions separate when both demos
-use `localhost` on different ports.
-The workspace **Log out** button calls `POST /api/logout`, which expires all
-supported algorithm-specific cookie chunks and the legacy session cookie, then
-returns the browser to the sign-in page.
-
-Choose the algorithm with `QPROTECT_SESSION_JWS_ALGORITHM`:
+The workspace **Log out** button calls `POST /api/logout`, which expires the
+ML-DSA cookie chunks and returns the browser to the sign-in page.
 
 ```sh
 export DEMO_USERNAME='demo'
 export DEMO_PASSWORD_BCRYPT='<bcrypt hash>'
-export QPROTECT_SESSION_JWS_ALGORITHM='HS256' # or ML-DSA-87
 ```
 
-For `HS256`, set the same base64-encoded secret of at least 32 bytes as
-`QPROTECT_SESSION_JWS_HMAC_KEY` in LoginApp and the verifier service. For
-`ML-DSA-87`, LoginApp calls the TLS-protected signer at
-`QPROTECT_SESSION_SIGNER_URL`; set `QPROTECT_SESSION_JWS_KEY_ID` in LoginApp
-and the signer. LoginApp publishes the signer's public keys at
-`/.well-known/jwks.json`. QProtect fetches that endpoint over certificate
-validated TLS, validates the JWKs, and caches them for
+LoginApp uses the JDK 25 ML-DSA provider directly. Mount the
+`QPROTECT_SIGNING_KEYS` directory read-only into LoginApp and set
+`QPROTECT_SESSION_JWS_KEY_ID` to the active key directory. LoginApp loads the
+private key and publishes the public keys at `/.well-known/jwks.json`.
+QProtect fetches that endpoint over certificate-validated TLS, validates the
+JWKs, and caches them for
 `QPROTECT_SESSION_JWKS_CACHE_TTL_SECONDS` (default 300, bounded to 5–3600
-seconds). It sends the compact JWS to a separate TLS-protected verifier
-service. The verifier container receives public keys only; the signing
-container is the only one with private keys. Lua performs cookie parsing,
-claim checks, and key ID selection, with no FFI crypto calls.
+seconds). QProtect verifies the JWS in a native OpenResty module using its
+NGINX thread pool. The native verifier gets the selected public key from the
+cached JWKS; Lua performs cookie parsing,
+claim checks, and key ID selection. The ML-DSA private key is available only
+to LoginApp in the application process.
 
-For local key rotation, publish each new key in LoginApp's JWKS and install its
-public key in the verifier before LoginApp starts issuing tokens with that
-`kid`. Keep old public keys in both places until their tokens have expired and
-the proxy cache has refreshed. Generate the development TLS materials with
-`scripts/internal-tls-bootstrap.sh`; generate ML-DSA test keys with
-`scripts/session-signing-key-bootstrap.sh` after building `qprotect:hybrid`.
-The Compose demo includes the signer and verifier services. The generated CA
-and certificates are for local demonstration use.
+For local key rotation, add the new key pair under a new key ID directory in
+`QPROTECT_SIGNING_KEYS` and set `QPROTECT_SESSION_JWS_KEY_ID` to that ID before
+LoginApp starts issuing tokens. Keep old public keys in the signing directory
+until their tokens have expired and the proxy cache has refreshed. Generate the development TLS
+materials with `scripts/internal-tls-bootstrap.sh`; generate ML-DSA test keys
+with `scripts/session-signing-key-bootstrap.sh` after building `qprotect:hybrid`.
+The Compose demo has no signer or verifier service. The generated CA and
+certificates are for local demonstration use.
 
 To run the local Compose demo, build the images and certificates from the
 repository root:
@@ -58,19 +52,10 @@ docker build -t qprotect-login-app:latest ./login-app
 ./scripts/internal-tls-bootstrap.sh
 ```
 
-For HS256, share a base64-encoded key between LoginApp and the verifier:
+Create the ML-DSA-65 signing key pair before starting the stack:
 
 ```sh
-export QPROTECT_SESSION_JWS_ALGORITHM=HS256
-export QPROTECT_SESSION_JWS_HMAC_KEY="$(openssl rand -base64 32 | tr -d '\n')"
-docker compose -f docker-compose.prebuilt-hybrid.yml up -d --build
-```
-
-For ML-DSA-87, create both the signing key and verifier's public-key copy before
-starting the stack:
-
-```sh
-export QPROTECT_SESSION_JWS_ALGORITHM=ML-DSA-87
+export QPROTECT_SESSION_JWS_KEY_ID=login-session-65
 ./scripts/session-signing-key-bootstrap.sh
 docker compose -f docker-compose.prebuilt-hybrid.yml up -d --build
 ```

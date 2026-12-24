@@ -36,7 +36,7 @@ docker build \
 
 docker network create qprotect-hybrid-test >/dev/null
 docker run -d --name qprotect-hybrid-upstream --network qprotect-hybrid-test \
-  --network-alias qprotect-upstream --network-alias qprotect-pqc-verifier \
+  --network-alias qprotect-upstream \
   -v "${root}/test-certs/public-ecdsa:/etc/nginx/certs/public-ecdsa:ro" \
   qprotect:hybrid \
   /opt/openssl-3.5.9/bin/openssl s_server -accept 9443 \

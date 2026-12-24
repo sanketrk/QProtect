@@ -36,6 +36,7 @@ RUN /opt/openssl-${OPENSSL_VERSION}/bin/openssl fipsinstall \
       -out /opt/openssl-${OPENSSL_VERSION}/ssl/fipsmodule.cnf \
       -provider_name fips -section_name fips_sect -self_test_onload
 
+COPY nginx/modules/ngx_http_qprotect_mldsa_module /src/ngx_http_qprotect_mldsa_module
 RUN wget -q "https://openresty.org/download/openresty-${OPENRESTY_VERSION}.tar.gz" \
       -O "openresty-${OPENRESTY_VERSION}.tar.gz" && \
     echo "${OPENRESTY_SHA256}  openresty-${OPENRESTY_VERSION}.tar.gz" | sha256sum -c - && \
@@ -44,6 +45,7 @@ RUN wget -q "https://openresty.org/download/openresty-${OPENRESTY_VERSION}.tar.g
     ./configure --prefix=/opt/openresty \
       --with-http_ssl_module --with-http_v2_module \
       --with-http_realip_module --with-http_stub_status_module \
+      --with-threads --add-module=/src/ngx_http_qprotect_mldsa_module \
       --with-pcre-jit \
       --with-cc-opt="-I/opt/openssl-${OPENSSL_VERSION}/include" \
       --with-ld-opt="-L/opt/openssl-${OPENSSL_VERSION}/lib64 -Wl,-rpath,/opt/openssl-${OPENSSL_VERSION}/lib64" && \

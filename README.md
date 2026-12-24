@@ -77,7 +77,7 @@ flowchart LR
 | TLS 1.3 listener; TLS 1.2 rejected | Runtime smoke-tested |
 | Hybrid `X25519MLKEM768` key exchange, inbound and outbound | Runtime smoke-tested |
 | Classical, ML-DSA-44, and ML-DSA-65 certificate generation and hostname routing | Runtime smoke-tested |
-| ML-DSA-44/65/87 software signing utility | Sign/verify utility; ML-DSA-87 session JWS option |
+| ML-DSA-65 LoginApp session JWS | JDK signing with native QProtect verification |
 | OpenShift restricted-v2 arbitrary UID | CRC/OpenShift Local runtime-tested |
 | Passthrough Route and hybrid proxy request | CRC/OpenShift Local runtime-tested |
 
@@ -137,7 +137,7 @@ Create the `qprotect-dashboard-auth` Secret before deploying the dashboard. The 
 <details>
 <summary><strong>Run the LoginApp demo</strong></summary>
 
-The Spring Boot LoginApp demonstrates request forwarding and cookie handling through QProtect. After login it issues a short-lived `HttpOnly`, `Secure`, `SameSite=Strict` JWS split into 3,000-character cookies with an algorithm-specific prefix. QProtect reassembles the chunks, checks signature and expiry, then forwards requests; invalid or incomplete sessions receive `401`. The workspace includes a **Log out** button that clears every supported session-cookie chunk and redirects to sign-in. Select `HS256` (default) or `ML-DSA-87` with `QPROTECT_SESSION_JWS_ALGORITHM`. LoginApp publishes the signer’s public keys at `/.well-known/jwks.json`; QProtect fetches and caches the JWKS over certificate-validated TLS, then asks a separate TLS-protected verifier to check each JWS. The private signing keys are not mounted in that verifier. The Lua request handler has no FFI crypto calls. See the [LoginApp session configuration](login-app/README.md).
+The Spring Boot LoginApp demonstrates request forwarding and cookie handling through QProtect. After login it issues a short-lived ML-DSA-65 JWS in `HttpOnly`, `Secure`, `SameSite=Strict` cookies split into 3,000-character chunks. QProtect reassembles the chunks, verifies signature and expiry, then forwards requests; invalid or incomplete sessions receive `401`. The workspace includes a **Log out** button that clears the session-cookie chunks and redirects to sign-in. LoginApp signs with the JDK's ML-DSA implementation and publishes its public keys at `/.well-known/jwks.json`; QProtect fetches and caches the JWKS over certificate-validated TLS and verifies in its native OpenResty module on the NGINX thread pool. No signer or verifier service is required. See the [LoginApp session configuration](login-app/README.md).
 
 ```sh
 docker build -t qprotect-login-app ./login-app
@@ -158,7 +158,7 @@ export OPENRESTY_SHA256='<approved-openresty-sha256>'
 
 QProtect is an experimental evaluation runtime. The evidence above applies to specific builds and platforms; it does not establish universal compatibility, production readiness, or FIPS certification. The OpenSSL FIPS provider is enabled in the build, but provider activation alone is not a certification claim.
 
-Certificate issuance, hardware or cloud key storage, high availability, rotation, and release assurance remain separate deployment concerns. The optional `pqc-signing` utility is separate from the proxy's TLS handshake.
+Certificate issuance, hardware or cloud key storage, high availability, rotation, and release assurance remain separate deployment concerns.
 
 ## Project links
 
