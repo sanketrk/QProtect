@@ -32,6 +32,7 @@ static ngx_int_t ngx_http_qp_mldsa_decode(const u_char *src, size_t src_len,
     unsigned char *dst, size_t expected_len);
 
 static ngx_str_t ngx_http_qp_mldsa_pool_name = ngx_string("qprotect_mldsa_verify");
+static ngx_str_t ngx_http_qp_mldsa_decision_name = ngx_string("qprotect_session_decision");
 
 static ngx_http_module_t ngx_http_qp_mldsa_module_ctx = {
     NULL,
@@ -79,6 +80,7 @@ ngx_http_qp_mldsa_access_handler(ngx_http_request_t *r)
     ngx_thread_pool_t *pool;
     ngx_thread_task_t *task;
     ngx_table_elt_t *public_key, *jws;
+    ngx_http_variable_value_t *decision;
     ngx_uint_t public_duplicates, jws_duplicates;
     size_t len;
 
@@ -93,8 +95,22 @@ ngx_http_qp_mldsa_access_handler(ngx_http_request_t *r)
         sizeof("X-QProtect-MLDSA-Public") - 1, &public_duplicates);
     jws = ngx_http_qp_mldsa_find_header(r, "X-QProtect-MLDSA-Token",
         sizeof("X-QProtect-MLDSA-Token") - 1, &jws_duplicates);
+    decision = ngx_http_get_variable(r, &ngx_http_qp_mldsa_decision_name,
+        ngx_hash_key_lc(ngx_http_qp_mldsa_decision_name.data,
+            ngx_http_qp_mldsa_decision_name.len));
 
-    if (public_key == NULL && jws == NULL) return NGX_DECLINED;
+    /* The NGINX variable is not client controlled. Lua must explicitly allow
+     * a public route or confirm signature verification before content runs. */
+    if (decision == NULL || decision->not_found) return NGX_HTTP_UNAUTHORIZED;
+    if (decision->len == sizeof("public") - 1
+        && ngx_strncmp(decision->data, "public", sizeof("public") - 1) == 0) {
+        return (public_key == NULL && jws == NULL)
+            ? NGX_DECLINED : NGX_HTTP_UNAUTHORIZED;
+    }
+    if (decision->len != sizeof("verified") - 1
+        || ngx_strncmp(decision->data, "verified", sizeof("verified") - 1) != 0) {
+        return NGX_HTTP_UNAUTHORIZED;
+    }
     if (public_key == NULL || jws == NULL || public_duplicates || jws_duplicates) {
         return NGX_HTTP_UNAUTHORIZED;
     }
@@ -249,7 +265,11 @@ ngx_http_qp_mldsa_decode(const u_char *src, size_t src_len,
     int decoded;
     u_char input[8192];
 
-    if (src_len == 0 || src_len >= sizeof(input)) return NGX_ERROR;
+    /* Require the canonical unpadded base64url length before EVP can write.
+     * EVP_DecodeBlock writes up to 3 bytes beyond the decoded payload for
+     * padding, so the caller's +3 slack remains sufficient after this bound. */
+    if (expected_len == 0 || src_len != (expected_len * 8 + 5) / 6
+        || src_len >= sizeof(input)) return NGX_ERROR;
     out_len = 0;
     for (i = 0; i < src_len; i++) {
         u_char c = src[i];

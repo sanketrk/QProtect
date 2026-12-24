@@ -82,7 +82,7 @@ COPY --from=builder /opt/openresty /opt/openresty
 ARG QPROTECT_BUILD_PROFILE
 COPY config/nginx/nginx.conf /opt/openresty/nginx/conf/nginx.conf.baseline
 COPY config/nginx/nginx.conf.hybrid /opt/openresty/nginx/conf/nginx.conf.hybrid
-COPY config/nginx/nginx.conf.full-pqc /opt/openresty/nginx/conf/nginx.conf.full-pqc
+COPY deploy/openshift/qprotect-full-pqc-nginx.conf /opt/openresty/nginx/conf/nginx.conf.full-pqc
 RUN if [ "${QPROTECT_BUILD_PROFILE}" = "hybrid" ]; then \
       cp /opt/openresty/nginx/conf/nginx.conf.hybrid /opt/openresty/nginx/conf/nginx.conf; \
     elif [ "${QPROTECT_BUILD_PROFILE}" = "baseline" ]; then \

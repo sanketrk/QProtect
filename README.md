@@ -122,12 +122,11 @@ For classical and ML-DSA certificate profiles:
 <details>
 <summary><strong>Deploy the OpenShift reference</strong></summary>
 
-The reference manifests use placeholder image digests and hostnames. Replace them, provide the classical, ML-DSA-44, and ML-DSA-65 certificate Secrets, then review before applying:
+The reference manifests use placeholder image digests and hostnames. Replace them, provide the classical, ML-DSA-44, ML-DSA-65, and upstream CA Secrets, then review before applying. The upstream CA Secret is named `qprotect-internal-ca` and must contain `ca.crt`.
 
 ```sh
-kubectl apply --dry-run=client -f deploy/openshift/openshift-full-pqc.yaml
-kubectl apply -f deploy/openshift/openshift-full-pqc.yaml
-kubectl apply -f deploy/openshift/qprotect-dashboard.yaml
+kubectl apply --dry-run=client -k deploy/openshift
+kubectl apply -k deploy/openshift
 ```
 
 Create the `qprotect-dashboard-auth` Secret before deploying the dashboard. The dashboard probe also needs a reachable QProtect image. See the [dashboard deployment instructions](qprotect-dashboard/README.md).
