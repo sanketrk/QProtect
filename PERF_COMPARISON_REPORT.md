@@ -8,7 +8,7 @@
 
 QProtect currently supports ML-DSA-65 session JWS only. Its native NGINX module verifies ML-DSA signatures with OpenSSL on the NGINX thread pool. HS256 and the separate Go signer/verifier services have been removed.
 
-The latest warmed valid-cookie verifier run measured a pooled **p95 of 6.850 ms** and **p99 of 9.856 ms** across 210,310 requests. The three trials averaged 2,336.33 requests/s with zero errors. In a separate size-matched comparison on `/api/workload`, the ignored-cookie control averaged 2,748.04 requests/s and p95 5.966 ms; the valid-cookie path averaged 2,307.81 requests/s and mean per-run p95 7.020 ms. The valid-cookie path includes cookie parsing, cached-key lookup, native OpenSSL verification, and header handoff, not just the cryptographic operation.
+The latest valid-cookie verifier-path run measured a pooled **p55 of 4.039 ms** and **p99 of 9.724 ms** across 210,916 requests. The three trials averaged 2,343.25 requests/s with zero errors. On `/api/workload`, a same-size ignored-cookie control averaged 2,748.04 requests/s and p95 5.966 ms; the valid-cookie path averaged 2,307.81 requests/s and p95 7.020 ms. The valid-cookie path includes cookie parsing, cached-key lookup, native OpenSSL verification, and header handoff, not just the cryptographic operation.
 
 An earlier full `/api/session` test measured 1,940.09 requests/s and p95 8.246 ms. That route also makes LoginApp verify the cookie, so it performs two signature verifications. These current measurements are kept separate from the historical OpenSSL-versus-Go comparison below because their paths and load generators differ.
 
@@ -16,12 +16,12 @@ An earlier full `/api/session` test measured 1,940.09 requests/s and p95 8.246 m
 
 The current verifier run used `/api/workload`, which does not verify the session in LoginApp. QProtect received a valid two-chunk ML-DSA-65 cookie and verified it before forwarding. The valid-cookie comparison used a same-size unrecognized cookie as the control. Both paths used the same proxy, backend, endpoint, 10 workers, persistent HTTP/1.1 connections, and three 30-second trials after a 30-second warm-up.
 
-| Path | Mean req/s | Mean p50 | Mean p95 in size-matched run | Pooled p95 in warmed tail run | Pooled p99 in warmed tail run | Errors |
+| Path | Mean req/s | Mean p50 | Mean p95 | Pooled p55 | Pooled p99 | Errors |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Same-size ignored cookie | 2,748.04 | 3.360 ms | 5.966 ms | Not measured | Not measured | 0 |
-| Valid ML-DSA-65 cookie | 2,307.81 | 4.019 ms | 7.020 ms | **6.850 ms** | **9.856 ms** | 0 |
+| Valid ML-DSA-65 cookie | 2,307.81 | 4.019 ms | 7.020 ms | **4.039 ms** | **9.724 ms** | 0 |
 
-The pooled p95 and p99 values come from a separate valid-cookie-only warmed run using nearest-rank percentiles over 210,310 raw samples. Its per-run p95 values were 6.914, 7.065, and 6.619 ms; p99 values were 10.216, 10.273, and 9.110 ms. This tail run did not include a control path.
+The p55 and p99 values come from a separate valid-cookie-only tail run, using nearest-rank percentiles over 210,916 raw samples. Its per-run p99 values were 11.371, 9.201, and 9.118 ms. Full details are in [the OpenSSL tail-latency report](PERF_OPENSSL_TAIL_2026-12-24.md).
 
 ### Full LoginApp session path
 
