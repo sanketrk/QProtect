@@ -25,10 +25,11 @@ int EVP_DigestVerify(EVP_MD_CTX *ctx, const unsigned char *signature, size_t sig
 ]]
 
 local crypto = ffi.load("/opt/openssl-3.5.9/lib64/libcrypto.so")
-local cookie_name = "QPROTECT_SESSION"
 local chunk_size = 3000
 local max_chunks = 4
 local algorithm = os.getenv("QPROTECT_SESSION_JWS_ALGORITHM") or "HS256"
+local cookie_name = algorithm == "ML-DSA-87" and "QPROTECT_SESSION_MLDSA87" or "QPROTECT_SESSION_HS256"
+local legacy_cookie_name = "QPROTECT_SESSION"
 
 local function b64url_decode(value)
     if type(value) ~= "string" or not value:match("^[A-Za-z0-9_-]*$") then
@@ -61,8 +62,12 @@ local function read_session_cookie()
                 if legacy ~= nil then return nil, true end
                 legacy = value
                 saw_session_cookie = true
+            elseif name == legacy_cookie_name and algorithm == "HS256" then
+                if legacy ~= nil then return nil, true end
+                legacy = value
+                saw_session_cookie = true
             else
-                local suffix = name:match("^QPROTECT_SESSION_(.+)$")
+                local suffix = name:match("^" .. cookie_name .. "_(.+)$")
                 if suffix then
                     saw_session_cookie = true
                     if not suffix:match("^[0-9]$") then return nil, true end
