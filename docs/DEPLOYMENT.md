@@ -62,7 +62,7 @@ export OPENRESTY_SHA256='<approved checksum>'
 ## Option 2: Prebuilt/published image
 
 The container publishing workflow is
-[container-publish.yml](.github/workflows/container-publish.yml). On a successful
+[container-publish.yml](../.github/workflows/container-publish.yml). On a successful
 push to `main` or release tag, it attempts to publish:
 
 - `ghcr.io/<owner>/qprotect-hybrid:<tag>`

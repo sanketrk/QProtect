@@ -3,7 +3,7 @@
 ## Before release
 
 - Remove unsupported deployment or PQC claims.
-- Review [THREAT_MODEL.md](./THREAT_MODEL.md) and security findings.
+- Review [THREAT_MODEL.md](docs/THREAT_MODEL.md) and security findings.
 - Confirm LICENSE, NOTICE, dependency, and container base-image information.
 - Run CI and record the exact commit and toolchain.
 - Publish supported-platform, algorithm/provider, and interoperability matrices.

@@ -33,5 +33,5 @@ full-pqc-login-certs/
 .github/modernize/
 
 # Local Medium article draft; keep the draft out of repository history
-MEDIUM_POST_DRAFT.md
+docs/drafts/MEDIUM_POST_DRAFT.md
 docs/medium-post-assets/

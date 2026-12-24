@@ -6,7 +6,7 @@
 
 <p><strong>Bring hybrid post-quantum encryption and quantum-resistant server identities<br>in front of existing applications.</strong></p>
 
-<p><a href="HOW_IT_WORKS.md"><strong>Explore how QProtect works →</strong></a> &nbsp;·&nbsp; <a href="#probe-and-observation">See the probe and observation screens</a> &nbsp;·&nbsp; <a href="DEPLOYMENT.md">Choose a deployment path</a></p>
+<p><a href="docs/HOW_IT_WORKS.md"><strong>Explore how QProtect works →</strong></a> &nbsp;·&nbsp; <a href="#probe-and-observation">See the probe and observation screens</a> &nbsp;·&nbsp; <a href="docs/DEPLOYMENT.md">Choose a deployment path</a></p>
 
 </div>
 
@@ -83,7 +83,7 @@ flowchart LR
 
 ## Add the control and observation dashboard
 
-The control and observation dashboard is an optional, separate workload. It can change an allowlisted key-exchange policy, run an OpenSSL probe, and inspect the values recorded by QProtect. The dashboard’s **How it works** page is served by that workload; [HOW_IT_WORKS.md](HOW_IT_WORKS.md) is the standalone project guide linked from this README.
+The control and observation dashboard is an optional, separate workload. It can change an allowlisted key-exchange policy, run an OpenSSL probe, and inspect the values recorded by QProtect. The dashboard’s **How it works** page is served by that workload; [HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md) is the standalone project guide linked from this README.
 
 ```mermaid
 flowchart LR
@@ -98,7 +98,7 @@ The dashboard reads pod logs through the Kubernetes API. Browser APIs are not us
 
 ## Try it
 
-For the complete build and deployment choices, see the [deployment guide](DEPLOYMENT.md). The smoke scripts build the image, create temporary certificates and an upstream, check the handshake, and clean up.
+For the complete build and deployment choices, see the [deployment guide](docs/DEPLOYMENT.md). The smoke scripts build the image, create temporary certificates and an upstream, check the handshake, and clean up.
 
 <details>
 <summary><strong>Run the Docker hybrid smoke test</strong></summary>
@@ -125,9 +125,9 @@ For classical and ML-DSA certificate profiles:
 The reference manifests use placeholder image digests and hostnames. Replace them, provide the classical, ML-DSA-44, and ML-DSA-65 certificate Secrets, then review before applying:
 
 ```sh
-kubectl apply --dry-run=client -f openshift-full-pqc.yaml
-kubectl apply -f openshift-full-pqc.yaml
-kubectl apply -f qprotect-dashboard.yaml
+kubectl apply --dry-run=client -f deploy/openshift/openshift-full-pqc.yaml
+kubectl apply -f deploy/openshift/openshift-full-pqc.yaml
+kubectl apply -f deploy/openshift/qprotect-dashboard.yaml
 ```
 
 Create the `qprotect-dashboard-auth` Secret before deploying the dashboard. The dashboard probe also needs a reachable QProtect image. See the [dashboard deployment instructions](qprotect-dashboard/README.md).
@@ -164,9 +164,9 @@ Certificate issuance, hardware or cloud key storage, high availability, rotation
 
 | Start here | Engineering and operations |
 |:--|:--|
-| [How QProtect works](HOW_IT_WORKS.md) | [Deployment guide](DEPLOYMENT.md) |
-| [Control and observation dashboard](qprotect-dashboard/README.md) | [Threat model](THREAT_MODEL.md) |
-| [LoginApp demo](login-app/README.md) | [Production readiness](PRODUCTION_READINESS.md) |
-| [Full-PQC scope](FULL_PQC_PRODUCTION_SCOPE.md) | [Security reporting](SECURITY.md) |
+| [How QProtect works](docs/HOW_IT_WORKS.md) | [Deployment guide](docs/DEPLOYMENT.md) |
+| [Control and observation dashboard](qprotect-dashboard/README.md) | [Threat model](docs/THREAT_MODEL.md) |
+| [LoginApp demo](login-app/README.md) | [Production readiness](docs/PRODUCTION_READINESS.md) |
+| [Full-PQC scope](docs/FULL_PQC_PRODUCTION_SCOPE.md) | [Security reporting](SECURITY.md) |
 
 QProtect is licensed under Apache-2.0. See [CONTRIBUTING](CONTRIBUTING.md), [GOVERNANCE](GOVERNANCE.md), [SUPPORT](SUPPORT.md), [CODE_OF_CONDUCT](CODE_OF_CONDUCT.md), [NOTICE](NOTICE), and [LICENSE](LICENSE).
