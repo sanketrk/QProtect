@@ -31,7 +31,8 @@ RUN tar -xf "openssl-${OPENSSL_VERSION}.tar.gz" && \
     make install_sw && \
     make install_fips
 
-RUN /opt/openssl-${OPENSSL_VERSION}/bin/openssl fipsinstall \
+RUN LD_LIBRARY_PATH=/opt/openssl-${OPENSSL_VERSION}/lib64 \
+    /opt/openssl-${OPENSSL_VERSION}/bin/openssl fipsinstall \
       -module /opt/openssl-${OPENSSL_VERSION}/lib64/ossl-modules/fips.so \
       -out /opt/openssl-${OPENSSL_VERSION}/ssl/fipsmodule.cnf \
       -provider_name fips -section_name fips_sect -self_test_onload
