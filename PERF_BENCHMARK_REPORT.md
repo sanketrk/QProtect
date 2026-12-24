@@ -1,18 +1,48 @@
-# QProtect ML-DSA Verification Performance Report
+# Perf Comparison Report
 
-**Status:** Historical local evaluation; no candidate was merged or deployed, and the Go prototype has since been removed
+**Status:** Historical verifier comparison plus current local ML-DSA-65 measurements; not deployed
 **Date:** 24 December 2026
 **Algorithm:** ML-DSA-65
 
 ## Summary
 
-This report records historical ML-DSA verification experiments. The current ML-DSA path uses the native OpenResty module and NGINX thread pool; session JWS support is ML-DSA-65 only. The earlier HS256 LuaJIT FFI implementation has been removed. Neither the historical `mldsa-native` candidate nor the Go standard-library candidate showed a throughput or latency improvement over the OpenSSL ML-DSA baseline. An EVP public-key caching experiment also showed no material gain.
+QProtect currently supports ML-DSA-65 session JWS only. Its native NGINX module verifies ML-DSA signatures with OpenSSL on the NGINX thread pool. HS256 and the separate Go signer/verifier services have been removed.
 
-The Go candidate worked end to end: authenticated requests passed, tampered cookies were rejected with HTTP 401, and the verifier ran from the NGINX thread pool. Its measured throughput was 2.7% lower and p95 latency 4.2% higher than the OpenSSL baseline in the same local run series. Those differences are small and do not establish a broad performance conclusion.
+The latest valid-cookie verifier-path run measured a pooled **p55 of 4.039 ms** and **p99 of 9.724 ms** across 210,916 requests. The three trials averaged 2,343.25 requests/s with zero errors. On `/api/workload`, a same-size ignored-cookie control averaged 2,748.04 requests/s and p95 5.966 ms; the valid-cookie path averaged 2,307.81 requests/s and p95 7.020 ms. The valid-cookie path includes cookie parsing, cached-key lookup, native OpenSSL verification, and header handoff, not just the cryptographic operation.
 
-## Test setup
+An earlier full `/api/session` test measured 1,940.09 requests/s and p95 8.246 ms. That route also makes LoginApp verify the cookie, so it performs two signature verifications. These current measurements are kept separate from the historical OpenSSL-versus-Go comparison below because their paths and load generators differ.
 
-The latest OpenSSL-versus-Go comparison used:
+## Current OpenSSL verifier measurements
+
+The current verifier run used `/api/workload`, which does not verify the session in LoginApp. QProtect received a valid two-chunk ML-DSA-65 cookie and verified it before forwarding. The valid-cookie comparison used a same-size unrecognized cookie as the control. Both paths used the same proxy, backend, endpoint, 10 workers, persistent HTTP/1.1 connections, and three 30-second trials after a 30-second warm-up.
+
+| Path | Mean req/s | Mean p50 | Mean p95 | Pooled p55 | Pooled p99 | Errors |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Same-size ignored cookie | 2,748.04 | 3.360 ms | 5.966 ms | Not measured | Not measured | 0 |
+| Valid ML-DSA-65 cookie | 2,307.81 | 4.019 ms | 7.020 ms | **4.039 ms** | **9.724 ms** | 0 |
+
+The p55 and p99 values come from a separate valid-cookie-only tail run, using nearest-rank percentiles over 210,916 raw samples. Its per-run p99 values were 11.371, 9.201, and 9.118 ms. Full details are in [the OpenSSL tail-latency report](PERF_OPENSSL_TAIL_2026-12-24.md).
+
+### Full LoginApp session path
+
+A separate end-to-end comparison used `/api/session`, where QProtect verifies
+the cookie and LoginApp verifies it again. It used the same local ARM64 Docker
+host, 10 workers, and three 30-second runs per path. These figures include the
+second Java verification and should not be read as the native verifier's
+standalone path cost.
+
+| Path | Mean req/s | Mean p50 | Mean p95 | Errors |
+| --- | ---: | ---: | ---: | ---: |
+| LoginApp direct | 6,403.70 | 1.343 ms | 2.528 ms | 9 |
+| QProtect → LoginApp | 1,940.09 | 4.705 ms | 8.246 ms | 0 |
+
+The direct path had nine connection drops in one run. The proxied path had no
+errors. This end-to-end comparison is separate from the `/api/workload`
+verifier-path measurements above.
+
+## Historical OpenSSL-versus-Go test setup
+
+The historical OpenSSL-versus-Go comparison used:
 
 - `/api/workload` through the HTTPS reverse proxy, with an authenticated ML-DSA-65 session cookie.
 - 10 concurrent workers for each 30 second run.
@@ -22,7 +52,7 @@ The latest OpenSSL-versus-Go comparison used:
 
 The test ran on the local Docker environment (`linux/arm64`). It is a single-host comparison, not a capacity test or a production workload simulation.
 
-## Latest matched run results
+## Historical matched run results
 
 | Run | OpenSSL req/s | OpenSSL p95 | Go req/s | Go p95 | Request failures |
 | --- | ---: | ---: | ---: | ---: | ---: |
