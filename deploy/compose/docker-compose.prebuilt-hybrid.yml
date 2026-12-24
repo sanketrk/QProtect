@@ -1,6 +1,7 @@
 services:
   qprotect:
     image: ${QPROTECT_IMAGE:-qprotect:hybrid}
+    pull_policy: never
     ports:
       - "9448:8443"
     volumes:
@@ -16,6 +17,7 @@ services:
 
   login-app:
     image: ${LOGIN_APP_IMAGE:-qprotect-login-app:latest}
+    pull_policy: never
     user: "${QPROTECT_LOCAL_UID:-1001}:${QPROTECT_LOCAL_GID:-1001}"
     environment:
       DEMO_USERNAME: ${DEMO_USERNAME:?export DEMO_USERNAME with a non-default value}

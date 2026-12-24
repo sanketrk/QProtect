@@ -10,6 +10,7 @@ import urllib.request
 import urllib.error
 import base64
 import hmac
+from collections import deque
 from datetime import datetime
 from urllib.parse import urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -76,12 +77,6 @@ def observation_time(observation):
     except (ValueError, KeyError):
         return 0
 
-def raw_log_time(line):
-    match = re.search(r"\[(\d{2}/[A-Za-z]{3}/\d{4}:\d{2}:\d{2}:\d{2} [+-]\d{4})\]", line)
-    if not match:
-        return 0
-    return observation_time({"timestamp": match.group(1)})
-
 def kubernetes_context():
     if not API:
         raise RuntimeError("Kubernetes in-cluster environment variables are unavailable")
@@ -112,13 +107,10 @@ def get_config():
 def status():
     if LOCAL_MODE:
         observations = []
-        raw_lines = []
         errors = []
         try:
             with open(LOCAL_LOG, encoding="utf-8", errors="replace") as handle:
-                lines = handle.read().splitlines()[-200:]
-            raw_lines = [f"[local-docker] {line}" for line in lines[-30:]]
-            raw_lines.sort(key=raw_log_time)
+                lines = list(deque(handle, maxlen=200))
             observations = [parse_access_line(line, "local-docker") for line in lines
                             if re.search(r'\b(?:curve|tls|cipher)="', line)]
         except OSError:
@@ -129,7 +121,6 @@ def status():
             "curve": GROUP_POLICIES[LOCAL_POLICY],
             "controlAvailable": True,
             "observations": sorted(observations, key=observation_time)[-50:],
-            "logLines": raw_lines,
             "errors": errors,
         }
     config = get_config()
@@ -139,10 +130,10 @@ def status():
     policy = deployment.get("spec", {}).get("template", {}).get("metadata", {}).get("annotations", {}).get(
         "qprotect.example/curve-policy", "unknown"
     )
-    records, raw_lines, errors = observations()
+    records, errors = observations()
     return {"policy": policy, "curve": match.group(1).strip() if match else "unknown",
             "controlAvailable": False,
-            "observations": records, "logLines": raw_lines, "errors": errors}
+            "observations": records, "errors": errors}
 
 def observations():
     pods = k8s_request(
@@ -150,7 +141,6 @@ def observations():
         f"labelSelector=app%3D{DEPLOYMENT}&limit=20"
     )
     records = []
-    raw_lines = []
     errors = []
     for pod in pods.get("items", [])[:20]:
         name = pod["metadata"]["name"]
@@ -161,16 +151,14 @@ def observations():
                 headers=headers,
             )
             with urllib.request.urlopen(request, context=context, timeout=10) as response:
-                lines = response.read().decode(errors="replace").splitlines()
-            raw_lines.extend(f"[{name}] {line}" for line in lines[-30:])
+                lines = response.read(262144).decode(errors="replace").splitlines()
             records.extend(parse_access_line(line, name) for line in lines
                            if re.search(r'\b(?:curve|tls|cipher)="', line))
         except Exception:
             LOGGER.exception("Could not read QProtect pod log")
             errors.append(f"{name}: log read failed")
     records.sort(key=observation_time)
-    raw_lines.sort(key=raw_log_time)
-    return records[-50:], raw_lines[-30:], errors
+    return records[-50:], errors
 
 def apply_policy(policy):
     if policy not in GROUP_POLICIES:
@@ -268,6 +256,12 @@ def run_probe(profile, client_ip):
     }
 
 class Handler(BaseHTTPRequestHandler):
+    def setup(self):
+        self.request.settimeout(10)
+        self.request.do_handshake()
+        super().setup()
+        self.request.settimeout(10)
+
     def end_headers(self):
         self.send_header("Strict-Transport-Security", "max-age=31536000")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -278,24 +272,31 @@ class Handler(BaseHTTPRequestHandler):
     def authorized(self):
         if not DASHBOARD_USERNAME or not DASHBOARD_PASSWORD:
             return False
+        authorization = self.headers.get("Authorization", "")
+        if not authorization:
+            return False
         expected = "Basic " + base64.b64encode(
             f"{DASHBOARD_USERNAME}:{DASHBOARD_PASSWORD}".encode()
         ).decode()
-        matched = hmac.compare_digest(self.headers.get("Authorization", ""), expected)
+        matched = hmac.compare_digest(authorization, expected)
         client_ip = self.client_address[0]
         now = time.monotonic()
+        if matched:
+            with AUTH_LOCK:
+                AUTH_FAILURES.pop(client_ip, None)
+            return True
         with AUTH_LOCK:
             failures, started = AUTH_FAILURES.get(client_ip, (0, now))
             if now - started >= 60:
                 failures, started = 0, now
             if failures >= 10:
                 return False
-            if matched:
-                AUTH_FAILURES.pop(client_ip, None)
-                return True
             if len(AUTH_FAILURES) >= 1024 and client_ip not in AUTH_FAILURES:
                 AUTH_FAILURES.clear()
-            AUTH_FAILURES[client_ip] = (failures + 1, started)
+            failures += 1
+            AUTH_FAILURES[client_ip] = (failures, started)
+            if failures in (1, 10):
+                LOGGER.warning("Dashboard authentication failed client=%s failures=%d", client_ip, failures)
             return False
 
     def same_origin(self):
@@ -406,6 +407,30 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         return
 
+
+class BoundedThreadingHTTPServer(ThreadingHTTPServer):
+    request_queue_size = 64
+
+    def __init__(self, address, handler, max_workers=32):
+        self.worker_slots = threading.BoundedSemaphore(max_workers)
+        super().__init__(address, handler)
+
+    def process_request(self, request, client_address):
+        if not self.worker_slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self.worker_slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.worker_slots.release()
+
 if __name__ == "__main__":
     if not DASHBOARD_USERNAME or not DASHBOARD_PASSWORD:
         raise SystemExit("DASHBOARD_USERNAME and DASHBOARD_PASSWORD must be set")
@@ -413,9 +438,11 @@ if __name__ == "__main__":
         raise SystemExit("DASHBOARD_TLS_CERT_FILE and DASHBOARD_TLS_KEY_FILE must be set")
     if not PROBE_CA_FILE or not os.path.isfile(PROBE_CA_FILE):
         raise SystemExit("QPROTECT_PROBE_CA_FILE must point to the probe trust bundle")
-    server = ThreadingHTTPServer(("0.0.0.0", 8443), Handler)
+    server = BoundedThreadingHTTPServer(("0.0.0.0", 8443), Handler)
     tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
     tls_context.load_cert_chain(DASHBOARD_TLS_CERT, DASHBOARD_TLS_KEY)
-    server.socket = tls_context.wrap_socket(server.socket, server_side=True)
+    server.socket = tls_context.wrap_socket(
+        server.socket, server_side=True, do_handshake_on_connect=False
+    )
     server.serve_forever()

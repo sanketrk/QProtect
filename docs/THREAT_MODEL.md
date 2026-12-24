@@ -23,6 +23,18 @@ Invalid ML-DSA signatures are counted per client address in each NGINX pod;
 after 30 failures in 60 seconds, that pod rejects further signature checks
 from the address for the remaining window. This limits single-source verifier
 saturation but is not a cross-replica or distributed rate limit.
+The proxy also atomically admits at most two native signature verifications
+per observed source address at a time, before posting work to its four-thread
+pool. OpenShift passthrough Routes do not expose the original client source IP
+to backend pods, so those counters can represent a router address and combine
+multiple external clients. Apply an edge-level client limit when per-client
+fairness is required on passthrough Routes.
+
+Lua authorization rejections are logged at most once per observed source
+address per minute with a coarse reason code; signatures and cookie values are
+never written. Native ML-DSA failures log the first and thirtieth failure in a
+window. Dashboard bad-password logs are similarly sampled at the first and
+tenth attempt.
 
 ## Trust boundaries
 

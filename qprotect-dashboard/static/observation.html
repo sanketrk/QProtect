@@ -36,7 +36,7 @@
       </table></div>
     </section>
 
-    <details class="panel raw-panel"><summary><span><span class="eyebrow">Source records</span><strong>Recent access log lines</strong></span><span class="quiet-label">Newest first</span></summary><pre id="rawLogs">Waiting for logs…</pre></details>
+    <div class="notice">The dashboard returns parsed connection observations. Raw pod log lines are not exposed.</div>
   </main>
   <script>
     const $ = selector => document.querySelector(selector);
@@ -94,7 +94,6 @@
         $('#protocol').textContent = latest?.protocol || 'Waiting';
         $('#exchange').textContent = latest ? friendlyCurve(latest.curve) : 'Waiting';
         renderRows(observations);
-        $('#rawLogs').textContent = (data.logLines || []).slice().reverse().join('\n') || 'No access-log records available.';
         const errors = data.errors || [];
         $('#dataError').hidden = errors.length === 0;
         $('#dataError').textContent = errors.length ? `Some pod logs could not be read: ${errors.join(' · ')}` : '';

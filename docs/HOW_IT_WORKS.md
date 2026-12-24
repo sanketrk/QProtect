@@ -65,9 +65,8 @@ The TLS key exchange and certificate identity are separate:
   The full-PQC config selects certificate profiles by SNI.
 
 The baseline profile allows classical groups. The hybrid profile explicitly
-configures `X25519MLKEM768`. The full-PQC profile offers
-`X25519MLKEM768:prime256v1:secp384r1`, allowing a capable client to negotiate
-the hybrid group while retaining classical fallback. Exact behavior depends on
+configures `X25519MLKEM768`. The full-PQC profile offers only
+`X25519MLKEM768`, with no classical key-exchange fallback. Exact behavior depends on
 the built image, configured certificates, client, and OpenSSL runtime.
 
 After TLS terminates, OpenResty forwards HTTP to the configured upstream. The
@@ -77,10 +76,11 @@ the LoginApp upstream certificate and SNI over HTTPS inside the cluster.
 
 ## Control and observe
 
-The dashboard is a separate workload. Its control page accepts named key
-exchange policies, updates the QProtect ConfigMap, and patches the Deployment
-template to trigger a rollout. New pods load the changed configuration;
-existing TLS connections can continue until they close.
+The dashboard is a separate, read-only workload in OpenShift. It reports the
+active key-exchange policy, observes QProtect access-log records, and can run
+TLS probes. Policy changes go through the deployment workflow, which updates
+the ConfigMap and rolls out QProtect; existing TLS connections can continue
+until they close. Local demo mode has an in-memory policy selector.
 
 The observation page reads QProtect pod logs through the Kubernetes API. The
 access log records request details, TLS protocol, cipher, negotiated curve,
@@ -90,8 +90,9 @@ handshake result; it is diagnostic evidence, not a packet capture.
 
 ```mermaid
 flowchart LR
-    U[Operator] -->|Select allowed policy| D[Dashboard]
-    D -->|Update ConfigMap + rollout| Q[QProtect pods]
+    U[Operator] -->|Review active policy| D[Dashboard]
+    U -->|Deploy reviewed config| W[Deployment workflow]
+    W -->|Update ConfigMap + rollout| Q[QProtect pods]
     D -->|TLS 1.3 + selected SNI probe| Q
     Q -->|Access logs| D
     D -->|Protocol, cipher, group, SNI, upstream| U
