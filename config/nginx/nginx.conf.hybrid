@@ -65,6 +65,7 @@ http {
             proxy_set_header X-QProtect-MLDSA-Public "";
             proxy_set_header X-QProtect-MLDSA-Token "";
             proxy_set_header Connection "";
+            proxy_set_header Accept "application/json";
             proxy_pass https://demo_upstream/.well-known/jwks.json;
             proxy_ssl_server_name on;
             proxy_ssl_name {{QPROTECT_UPSTREAM_HOST}};
