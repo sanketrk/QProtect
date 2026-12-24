@@ -4,7 +4,7 @@ services:
     ports:
       - "8443:8443"
     volumes:
-      - ./test-certs/public-ecdsa:/etc/nginx/certs/public-ecdsa:ro
+      - ../../test-certs/public-ecdsa:/etc/nginx/certs/public-ecdsa:ro
     depends_on:
       - qprotect-upstream
 
@@ -24,4 +24,4 @@ services:
       - X25519MLKEM768
       - -www
     volumes:
-      - ./test-certs/public-ecdsa:/etc/nginx/certs/public-ecdsa:ro
+      - ../../test-certs/public-ecdsa:/etc/nginx/certs/public-ecdsa:ro
