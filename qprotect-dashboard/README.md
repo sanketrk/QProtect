@@ -39,14 +39,14 @@ replaced with a reachable image).
 
 Build and push the dashboard image, then replace
 `registry.example.invalid/qprotect-dashboard:CHANGE_ME` in
-`qprotect-dashboard.yaml` and apply:
+`deploy/openshift/qprotect-dashboard.yaml` and apply:
 
 ```sh
 kubectl create secret generic qprotect-dashboard-auth \
   --from-literal=username='operator' \
   --from-literal=password='<choose-a-unique-password>'
-kubectl apply -f openshift-full-pqc.yaml
-kubectl apply -f qprotect-dashboard.yaml
+kubectl apply -f deploy/openshift/openshift-full-pqc.yaml
+kubectl apply -f deploy/openshift/qprotect-dashboard.yaml
 ```
 
 The dashboard is exposed as a ClusterIP Service and an OpenShift edge Route.
