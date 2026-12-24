@@ -134,4 +134,4 @@ EXPOSE 8443
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD curl -kfsS https://127.0.0.1:8443/healthz || exit 1
 
-CMD ["sh", "-c", "port=${QPROTECT_UPSTREAM_PORT:-9443}; case \"$port\" in ''|*[!0-9]*) port=9443;; esac; sed -e \"s|{{QPROTECT_UPSTREAM_HOST}}|${QPROTECT_UPSTREAM_HOST:-qprotect-upstream}|g\" -e \"s|{{QPROTECT_UPSTREAM_PORT}}|$port|g\" /opt/openresty/nginx/conf/nginx.conf > /tmp/nginx.conf && exec /opt/openresty/nginx/sbin/nginx -p /opt/openresty/nginx/ -c /tmp/nginx.conf -g 'daemon off;'"]
+CMD ["sh", "-c", "host=${QPROTECT_UPSTREAM_HOST:-qprotect-upstream}; case \"$host\" in ''|*[!A-Za-z0-9.-]*) echo 'invalid QPROTECT_UPSTREAM_HOST' >&2; exit 1;; esac; port=${QPROTECT_UPSTREAM_PORT:-9443}; case \"$port\" in ''|*[!0-9]*) echo 'invalid QPROTECT_UPSTREAM_PORT' >&2; exit 1;; esac; sed -e \"s|{{QPROTECT_UPSTREAM_HOST}}|$host|g\" -e \"s|{{QPROTECT_UPSTREAM_PORT}}|$port|g\" /opt/openresty/nginx/conf/nginx.conf > /tmp/nginx.conf && exec /opt/openresty/nginx/sbin/nginx -p /opt/openresty/nginx/ -c /tmp/nginx.conf -g 'daemon off;'"]

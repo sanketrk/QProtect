@@ -5,6 +5,7 @@ local algorithm = "ML-DSA-65"
 local cookie_name = "QPROTECT_SESSION_MLDSA65"
 local issuer = "qprotect-login-app"
 local audience = "qprotect-session-proxy"
+local jwks_stale_ttl = 900
 
 -- Only the sign-in UI and session issuance/clearing routes are public.
 local function public_request()
@@ -186,7 +187,9 @@ local function verify_mldsa65(signature, kid, token)
             return nil
         end
         local encoded = cjson.encode(valid)
-        if not encoded or not cache:set("keys", encoded, ttl) then
+        if not encoded or not cache:set("keys:stale", encoded, ttl + jwks_stale_ttl)
+            or not cache:set("keys", encoded, ttl)
+            or not cache:set("keys-fresh-until", ngx.time() + ttl, ttl + jwks_stale_ttl) then
             ngx.log(ngx.ERR, "could not cache session JWKS")
             return nil
         end
@@ -194,7 +197,8 @@ local function verify_mldsa65(signature, kid, token)
     end
 
     local encoded = cache:get("keys")
-    local keys = encoded and cjson.decode(encoded) or nil
+    local fresh_until = cache:get("keys-fresh-until") or 0
+    local keys = fresh_until > ngx.time() and encoded and cjson.decode(encoded) or nil
     if type(keys) ~= "table" or next(keys) == nil then
         if cache:add("initial-fetch-lock", true, 5) then
             keys = fetch_jwks()
@@ -204,9 +208,17 @@ local function verify_mldsa65(signature, kid, token)
             for _ = 1, 50 do
                 ngx.sleep(0.01)
                 encoded = cache:get("keys")
-                keys = encoded and cjson.decode(encoded) or nil
+                fresh_until = cache:get("keys-fresh-until") or 0
+                keys = fresh_until > ngx.time() and encoded and cjson.decode(encoded) or nil
                 if type(keys) == "table" and next(keys) ~= nil then break end
             end
+        end
+    end
+    if type(keys) ~= "table" or next(keys) == nil then
+        encoded = cache:get("keys:stale")
+        keys = encoded and cjson.decode(encoded) or nil
+        if type(keys) == "table" and next(keys) ~= nil then
+            ngx.log(ngx.WARN, "using stale session JWKS after refresh failure")
         end
     end
     if not keys then
