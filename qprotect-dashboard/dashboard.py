@@ -215,11 +215,17 @@ def run_probe(profile):
                  and "Negotiated TLS1.3 group: X25519MLKEM768" in log)
     signature = next((text for text in ("mldsa44", "mldsa65", "ecdsa_secp384r1_sha384")
                       if text.lower() in log.lower()), "not identified")
-    transcript = log
-    if len(transcript) > 24000:
-        transcript = (transcript[:10000]
-                      + "\n... middle of verbose TLS handshake omitted ...\n"
-                      + transcript[-14000:])
+    details = ("ClientHello", "ServerHello", "EncryptedExtensions", "Certificate",
+               "CertificateVerify", "Finished", "CONNECTION ESTABLISHED",
+               "Protocol version", "Ciphersuite", "Peer certificate", "Hash used",
+               "Signature type", "Verification", "Verified peername",
+               "Negotiated TLS1.3 group", "DONE", "Verification error", "verify error")
+    transcript = "\n".join(
+        line.strip() for line in log.splitlines()
+        if any(marker in line for marker in details)
+    )
+    if not transcript:
+        transcript = log[-4000:]
     return {
         "profile": profile,
         "label": label,
@@ -227,7 +233,7 @@ def run_probe(profile):
         "summary": "TLS 1.3 connection established with hybrid X25519MLKEM768 key exchange."
                   if succeeded else "The probe did not establish the expected connection.",
         "identity": signature,
-        "log": transcript,
+        "log": transcript[:8000],
     }
 
 class Handler(BaseHTTPRequestHandler):
