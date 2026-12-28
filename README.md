@@ -28,17 +28,22 @@ QProtect is for platform, infrastructure, and security teams evaluating post-qua
 
 ```mermaid
 flowchart LR
-    C[Client] -->|TLS 1.3| Q[QProtect reverse proxy]
-    Q -->|accepted request| A[Existing application]
-    I[Configured identity provider] -. public signing keys .-> Q
+    C[Client] -->|TLS 1.3 request| E[TLS and request routing]
+    E -->|session token| V[ML-DSA verifier workers]
+    V -->|verification result| E
+    E -->|accepted request| A[Existing application]
+    I[Configured identity provider] -. public signing keys .-> E
 ```
 
-QProtect sits in front of an application. It negotiates the configured TLS
-policy, then forwards requests to the application. When session protection is
-enabled, QProtect checks the signed session token using public keys from the
-configured identity provider before forwarding it. Signature checks run on a
-dedicated worker pool, keeping TLS handshakes and other requests responsive
-while verification runs. Its bounded queue protects the proxy from overload.
+QProtect sits in front of an application and negotiates the configured TLS
+policy. When session protection is enabled, it checks the signed session token
+with public keys from the configured identity provider before forwarding the
+request.
+
+**Signature verification runs on a dedicated, bounded worker pool.** While a
+request waits for its result, the NGINX worker can handle other connections.
+This improves concurrency; it does not make every step non-blocking. TLS
+handshake cryptography and lightweight token parsing still use worker CPU.
 
 QProtect instances do not store user sessions, so a client can reach any
 instance. Add instances to share traffic; the identity provider and application
