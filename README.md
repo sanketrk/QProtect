@@ -26,15 +26,22 @@ QProtect is for platform, infrastructure, and security teams evaluating post-qua
 
 ## Architecture
 
-Before forwarding a request, QProtect checks the post-quantum signature on
-the session cookie issued by LoginApp. It does this work on separate worker
-threads, so TLS and request forwarding can continue. If all workers are busy,
-QProtect returns an error instead of forwarding an unchecked request.
+```mermaid
+flowchart LR
+    C[Client] -->|TLS 1.3| Q[QProtect reverse proxy]
+    Q -->|accepted request| A[Existing application]
+    I[Configured identity provider] -. public signing keys .-> Q
+```
 
-Any QProtect instance can handle the next request: the browser carries the
-session cookie, and each instance caches LoginApp's public keys. Add instances
-to spread the work. LoginApp and the protected app still need enough capacity
-to serve the added traffic.
+QProtect sits in front of an application. It negotiates the configured TLS
+policy, then forwards requests to the application. When session protection is
+enabled, QProtect checks the signed session token using public keys from the
+configured identity provider before forwarding it. Signature checks run on a
+bounded worker pool; if the pool is full, QProtect rejects the request.
+
+QProtect instances do not store user sessions, so a client can reach any
+instance. Add instances to share traffic; the identity provider and application
+must also be able to handle the added load.
 
 <a id="probe-and-observation"></a>
 ## Probe and observation
