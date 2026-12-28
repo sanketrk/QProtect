@@ -6,7 +6,7 @@
 
 <p><strong>Bring hybrid post-quantum encryption and quantum-resistant server identities<br>in front of existing applications.</strong></p>
 
-<p><a href="docs/HOW_IT_WORKS.md"><strong>Explore how QProtect works →</strong></a> &nbsp;·&nbsp; <a href="#probe-and-observation">See the probe and observation screens</a> &nbsp;·&nbsp; <a href="docs/DEPLOYMENT.md">Choose a deployment path</a></p>
+<p><a href="docs/HOW_IT_WORKS.md"><strong>Explore how QProtect works →</strong></a> &nbsp;·&nbsp; <a href="docs/DEPLOYMENT.md">Choose a deployment path</a></p>
 
 </div>
 
@@ -48,26 +48,6 @@ handshake cryptography and lightweight token parsing still use worker CPU.
 QProtect instances do not store user sessions, so a client can reach any
 instance. Add instances to share traffic; the identity provider and application
 must also be able to handle the added load.
-
-<a id="probe-and-observation"></a>
-## Probe and observation
-
-The probe checks a TLS handshake. The observation view shows connection details recorded by QProtect.
-
-<p><strong>Handshake probe</strong><br><a href="docs/assets/screenshots/handshake-probe.png"><img src="docs/assets/screenshots/handshake-probe.png" alt="QProtect dashboard showing an ML-DSA-44 TLS 1.3 probe result, hybrid X25519 and ML-KEM-768 key exchange, and the self-signed test certificate notice" width="100%"></a><br><sub>ML-DSA-44 test identity. The certificate shown is self-signed.</sub></p>
-
-<p><strong>Runtime observation</strong><br><a href="docs/assets/screenshots/runtime-observation.png"><img src="docs/assets/screenshots/runtime-observation.png" alt="QProtect dashboard showing recent requests with TLS 1.3, cipher, hybrid X25519 and ML-KEM-768 key exchange, and site name" width="100%"></a><br><sub>Recent requests with negotiated TLS details and requested site name.</sub></p>
-
-<details>
-<summary><strong>What do TLS, SNI, and PQC mean?</strong></summary>
-
-- **TLS** is the encryption used by HTTPS.
-- **Post-quantum cryptography (PQC)** refers to algorithms designed to resist attacks from future quantum computers.
-- **Server Name Indication (SNI)** is the website name sent when a secure connection begins. QProtect uses it to choose the right server certificate.
-- **Hybrid key exchange** combines the established X25519 method with the post-quantum ML-KEM-768 method to agree on connection keys.
-- **ML-DSA** is a post-quantum digital-signature algorithm used here for server identity certificates. It has a different job from key exchange.
-
-</details>
 
 ## Choose what to evaluate
 
