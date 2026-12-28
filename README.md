@@ -24,6 +24,43 @@
 
 QProtect is for platform, infrastructure, and security teams evaluating post-quantum TLS in front of applications they already run. It gives application teams a way to explore the connection changes without rewriting the application.
 
+## Architecture: non-blocking verification and horizontal scaling
+
+ML-DSA session verification is CPU work, so QProtect never runs it on the
+NGINX event loop. The native module posts each `EVP_DigestVerify` call to a
+dedicated NGINX thread pool (`qprotect_mldsa_verify`, 4 threads with a
+bounded queue of 256 in the supplied configurations) and returns
+`NGX_AGAIN`. That request waits for its verdict, but the worker process
+keeps accepting and serving other connections; a completion handler resumes
+the request phases when verification finishes. If the pool is unavailable
+or its queue is full, QProtect rejects the request with `503` rather than
+queueing without bound or letting an unverified request through — overload
+fails closed.
+
+This separation is deliberate. Signature verification has a predictable,
+self-contained cost (about 0.1 ms per ML-DSA-65 verification in the
+[project benchmark](reports/performance/PERF_OPENSSL_MLDSA65_CRYPTO_ONLY_2026-12-24.md)),
+so it belongs on worker threads sized for CPU, not on the event loop that
+also owns TLS handshakes, proxying, and every other connection. A slow or
+hostile verification load can therefore saturate the verifier pool without
+stalling unrelated traffic on the same instance.
+
+QProtect instances are also stateless with respect to sessions: the session
+travels in the client's cookie, verification is local, and the JWKS is
+fetched over validated TLS and cached per instance. Capacity therefore
+scales horizontally — each additional replica brings its own verifier
+thread pool, so verification throughput grows roughly linearly with replica
+count, with no session affinity required from the load balancer.
+
+Two limits move rather than disappear when scaling out. First, each
+instance still has a finite verifier queue, so traffic must be spread
+evenly and an instance whose queue is saturated will shed load with `503`
+until capacity catches up; sizing replicas (and pool threads) to peak
+verification demand remains an operator responsibility. Second, shared
+dependencies — the JWKS endpoint each replica refreshes from, and the
+upstream application — become the next ceilings once verification is no
+longer the constraint.
+
 <a id="probe-and-observation"></a>
 ## Probe and observation
 
@@ -68,43 +105,6 @@ flowchart LR
 2. **Configure:** select a baseline, hybrid, or full-PQC profile and provide certificate Secrets.
 3. **Connect:** use a client that supports the selected TLS group and certificate signature.
 4. **Verify:** inspect the negotiated protocol, cipher, key exchange, certificate identity, and proxy result.
-
-## Architecture: non-blocking verification and horizontal scaling
-
-ML-DSA session verification is CPU work, so QProtect never runs it on the
-NGINX event loop. The native module posts each `EVP_DigestVerify` call to a
-dedicated NGINX thread pool (`qprotect_mldsa_verify`, 4 threads with a
-bounded queue of 256 in the supplied configurations) and returns
-`NGX_AGAIN`. That request waits for its verdict, but the worker process
-keeps accepting and serving other connections; a completion handler resumes
-the request phases when verification finishes. If the pool is unavailable
-or its queue is full, QProtect rejects the request with `503` rather than
-queueing without bound or letting an unverified request through — overload
-fails closed.
-
-This separation is deliberate. Signature verification has a predictable,
-self-contained cost (about 0.1 ms per ML-DSA-65 verification in the
-[project benchmark](reports/performance/PERF_OPENSSL_MLDSA65_CRYPTO_ONLY_2026-12-24.md)),
-so it belongs on worker threads sized for CPU, not on the event loop that
-also owns TLS handshakes, proxying, and every other connection. A slow or
-hostile verification load can therefore saturate the verifier pool without
-stalling unrelated traffic on the same instance.
-
-QProtect instances are also stateless with respect to sessions: the session
-travels in the client's cookie, verification is local, and the JWKS is
-fetched over validated TLS and cached per instance. Capacity therefore
-scales horizontally — each additional replica brings its own verifier
-thread pool, so verification throughput grows roughly linearly with replica
-count, with no session affinity required from the load balancer.
-
-Two limits move rather than disappear when scaling out. First, each
-instance still has a finite verifier queue, so traffic must be spread
-evenly and an instance whose queue is saturated will shed load with `503`
-until capacity catches up; sizing replicas (and pool threads) to peak
-verification demand remains an operator responsibility. Second, shared
-dependencies — the JWKS endpoint each replica refreshes from, and the
-upstream application — become the next ceilings once verification is no
-longer the constraint.
 
 ## Runtime evidence
 
