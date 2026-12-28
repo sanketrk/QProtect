@@ -47,12 +47,16 @@ verification result. TLS handshake cryptography and lightweight token
 parsing still use NGINX worker CPU, so the whole request path is not
 non-blocking.
 
-The measured local cost is low: with 10 load workers, the warmed valid-cookie
-request path handled about 2,308 requests per second, with a mean trial p95 of
-7.02 ms and no request errors. The signature operation alone measured 100 µs
-p95 across four verifier threads. These are local benchmark results, not a
-production capacity guarantee. See the [end-to-end results](reports/performance/PERF_COMPARISON_REPORT.md)
-and [isolated verification results](reports/performance/PERF_OPENSSL_MLDSA65_CRYPTO_ONLY_2026-12-24.md).
+The engineering target is keeping costly signature checks from occupying the
+NGINX event loop; every CPU step does not need its own asynchronous mechanism.
+In a warmed local run with 10 load workers, the verified request path handled
+about 2,308 requests per second at a mean trial p95 of 7.02 ms, with no errors.
+The isolated signature operation measured 100 µs p95 across four verifier
+threads. These results support the current design for that workload; they are
+not a production capacity guarantee. Async TLS would be worth evaluating if
+profiling shows handshake crypto saturating NGINX workers. See the
+[end-to-end results](reports/performance/PERF_COMPARISON_REPORT.md) and
+[isolated verification results](reports/performance/PERF_OPENSSL_MLDSA65_CRYPTO_ONLY_2026-12-24.md).
 
 QProtect instances do not store user sessions, so a client can reach any
 instance. Add instances to share traffic; the identity provider and application
