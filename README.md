@@ -40,10 +40,12 @@ policy. When session protection is enabled, it checks the signed session token
 with public keys from the configured identity provider before forwarding the
 request.
 
-**Signature verification runs on a dedicated, bounded worker pool.** While a
-request waits for its result, the NGINX worker can handle other connections.
-This improves concurrency; it does not make every step non-blocking. TLS
-handshake cryptography and lightweight token parsing still use worker CPU.
+NGINX handles network I/O with its event-driven worker model. **ML-DSA
+session signature checks run on a dedicated, bounded worker pool**, so an
+NGINX worker can handle other connections while a request waits for its
+verification result. TLS handshake cryptography and lightweight token
+parsing still use NGINX worker CPU, so the whole request path is not
+non-blocking.
 
 QProtect instances do not store user sessions, so a client can reach any
 instance. Add instances to share traffic; the identity provider and application
