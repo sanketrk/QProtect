@@ -37,7 +37,8 @@ QProtect sits in front of an application. It negotiates the configured TLS
 policy, then forwards requests to the application. When session protection is
 enabled, QProtect checks the signed session token using public keys from the
 configured identity provider before forwarding it. Signature checks run on a
-bounded worker pool; if the pool is full, QProtect rejects the request.
+dedicated worker pool, keeping TLS handshakes and other requests responsive
+while verification runs. Its bounded queue protects the proxy from overload.
 
 QProtect instances do not store user sessions, so a client can reach any
 instance. Add instances to share traffic; the identity provider and application
