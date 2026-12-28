@@ -26,15 +26,15 @@ QProtect is for platform, infrastructure, and security teams evaluating post-qua
 
 ## Architecture
 
-QProtect verifies session signatures off the NGINX event loop. Its native
-module sends `EVP_DigestVerify` work to a bounded pool (4 threads, queue of
-256); a full or unavailable pool fails closed with `503`.
+Before forwarding a request, QProtect checks the post-quantum signature on
+the session cookie issued by LoginApp. It does this work on separate worker
+threads, so TLS and request forwarding can continue. If all workers are busy,
+QProtect returns an error instead of forwarding an unchecked request.
 
-Replicas keep no session state. The browser carries the session cookie, and
-each replica verifies it locally using public keys fetched from LoginApp
-over validated TLS and cached per replica. No session affinity is needed.
-Scale replicas to spread verification load; the verifier queue, JWKS
-endpoint, and upstream application remain capacity limits.
+Any QProtect instance can handle the next request: the browser carries the
+session cookie, and each instance caches LoginApp's public keys. Add instances
+to spread the work. LoginApp and the protected app still need enough capacity
+to serve the added traffic.
 
 <a id="probe-and-observation"></a>
 ## Probe and observation
