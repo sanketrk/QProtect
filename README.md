@@ -10,7 +10,7 @@
 
 </div>
 
-<p align="center"><img src="docs/assets/qprotect-edge-hero.svg" alt="QProtect protects traffic between clients and existing applications, with policy control and runtime observation" width="100%"></p>
+<p align="center"><img src="docs/assets/qprotect-edge-hero.svg" alt="QProtect protects traffic between clients and existing applications, with hybrid key exchange, server identity and session verification" width="100%"></p>
 
 <table>
 <tr>
@@ -32,13 +32,14 @@ flowchart LR
     E -->|session token| V[ML-DSA verifier workers]
     V -->|verification result| E
     E -->|accepted request| A[Existing application]
-    I[Configured identity provider] -. public signing keys .-> E
+    I[Session issuer JWKS] -. public signing keys .-> E
 ```
 
 QProtect sits in front of an application and negotiates the configured TLS
-policy. When session protection is enabled, it checks the signed session token
-with public keys from the configured identity provider before forwarding the
-request.
+policy. It checks the signed session token with public keys fetched from the
+session issuer's JWKS endpoint before forwarding the request. In the
+reference setup the issuer is the LoginApp; the expected issuer and audience
+values are currently fixed in the Lua verifier rather than configurable.
 
 NGINX handles network I/O with its event-driven worker model. **ML-DSA
 session signature checks run on a dedicated, bounded worker pool**, so an
@@ -57,7 +58,7 @@ evaluating if profiling shows handshake crypto saturating NGINX workers. See the
 [isolated verification results](reports/performance/PERF_OPENSSL_MLDSA65_CRYPTO_ONLY_2026-12-24.md).
 
 QProtect instances do not store user sessions, so a client can reach any
-instance. Add instances to share traffic; the identity provider and application
+instance. Add instances to share traffic; the session issuer and application
 must also be able to handle the added load.
 
 ## Choose what to evaluate
@@ -99,12 +100,12 @@ flowchart LR
 
 ## Add the control and observation dashboard
 
-The control and observation dashboard is an optional, separate workload. It can change an allowlisted key-exchange policy, run an OpenSSL probe, and inspect the values recorded by QProtect. The dashboard’s **How it works** page is served by that workload; [HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md) is the standalone project guide linked from this README.
+The control and observation dashboard is an optional, separate workload. It shows the policy currently deployed, runs an OpenSSL probe, and inspects the values recorded by QProtect; policy changes themselves go through the deployment workflow, which updates the ConfigMap and rolls out QProtect. The dashboard’s **How it works** page is served by that workload; [HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md) is the standalone project guide linked from this README.
 
 ```mermaid
 flowchart LR
-    U[Operator] -->|Choose policy| D[Dashboard]
-    D -->|ConfigMap update + rollout| Q[QProtect]
+    U[Operator] -->|Review deployed policy| D[Dashboard]
+    W[Deployment workflow] -->|ConfigMap update + rollout| Q[QProtect]
     D -->|OpenSSL probe| Q
     Q -->|TLS and request access logs| D
     D -->|Show observed result| U
@@ -120,7 +121,7 @@ For the complete build and deployment choices, see the [deployment guide](docs/D
 <summary><strong>Run the Docker hybrid smoke test</strong></summary>
 
 Requirements: Docker. Source archive versions and SHA-256 values are locked in
-`config/build-sources.env` and checked by CI.
+`config/build-sources.env` and verified against the downloaded archives at build time.
 
 ```sh
 ./tests/hybrid-smoke.sh
