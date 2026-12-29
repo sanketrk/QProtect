@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="520" viewBox="0 0 1440 520" role="img" aria-labelledby="title desc">
   <title id="title">QProtect secures application traffic at the edge</title>
-  <desc id="desc">Client traffic enters the QProtect proxy, where modern and post-quantum connection security is negotiated before requests are forwarded to an existing application. An operator dashboard provides policy control and evidence.</desc>
+  <desc id="desc">Client traffic enters the QProtect proxy, where modern and post-quantum connection security is negotiated before requests are forwarded to an existing application. Session signatures are verified before requests are forwarded.</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#071426"/><stop offset=".58" stop-color="#0c2340"/><stop offset="1" stop-color="#103b58"/></linearGradient>
     <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#68e5ff"/><stop offset="1" stop-color="#5379ff"/></linearGradient>
@@ -40,14 +40,14 @@
   <path d="M536 274 686 250l151 24v58c0 47-31 78-151 91-120-13-150-44-150-91Z" fill="#69e4ff" fill-opacity=".07" stroke="#69e4ff" stroke-opacity=".42" stroke-width="1.4"/>
   <path d="M607 325l47 46 87-100" fill="none" stroke="url(#edge)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
   <text x="686" y="302" text-anchor="middle" fill="#69e4ff" font-family="Inter,Arial,sans-serif" font-size="11" font-weight="800" letter-spacing="2">QPROTECT EDGE</text>
-  <text x="686" y="397" text-anchor="middle" fill="#eaf4ff" font-family="Inter,Arial,sans-serif" font-size="13" font-weight="650">Hybrid encryption · server identity · routing</text>
+  <text x="686" y="397" text-anchor="middle" fill="#eaf4ff" font-family="Inter,Arial,sans-serif" font-size="13" font-weight="650">Hybrid key exchange · server identity · routing</text>
 
   <circle cx="1108" cy="296" r="18" fill="#eaf8ef"/><path d="M1100 301h16M1102 295h12M1105 289h6" stroke="#08783f" stroke-width="2.4" stroke-linecap="round"/>
   <text x="1137" y="301" fill="#62728a" font-family="Inter,Arial,sans-serif" font-size="11" font-weight="800" letter-spacing="1.5">APPLICATION</text>
   <text x="1094" y="348" fill="#12213a" font-family="Inter,Arial,sans-serif" font-size="18" font-weight="750">Your existing service</text>
   <text x="1094" y="373" fill="#61708a" font-family="Inter,Arial,sans-serif" font-size="13">Keep the app. Upgrade the edge.</text>
 
-  <circle cx="542" cy="473" r="5" fill="#69e4ff"/><text x="560" y="478" fill="#d6e7f8" font-family="Inter,Arial,sans-serif" font-size="12" font-weight="650">CONTROL POLICY</text>
-  <circle cx="684" cy="473" r="5" fill="#69e4ff"/><text x="702" y="478" fill="#d6e7f8" font-family="Inter,Arial,sans-serif" font-size="12" font-weight="650">PROBE</text>
+  <circle cx="542" cy="473" r="5" fill="#69e4ff"/><text x="560" y="478" fill="#d6e7f8" font-family="Inter,Arial,sans-serif" font-size="12" font-weight="650">TLS 1.3 POLICY</text>
+  <circle cx="684" cy="473" r="5" fill="#69e4ff"/><text x="702" y="478" fill="#d6e7f8" font-family="Inter,Arial,sans-serif" font-size="12" font-weight="650">VERIFY</text>
   <circle cx="764" cy="473" r="5" fill="#69e4ff"/><text x="782" y="478" fill="#d6e7f8" font-family="Inter,Arial,sans-serif" font-size="12" font-weight="650">OBSERVE</text>
 </svg>
