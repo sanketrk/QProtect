@@ -70,6 +70,12 @@ docker run -d --name qprotect-login-app-smoke --network qprotect-login-test-smok
 docker run -d --name qprotect-login-proxy-smoke --network qprotect-login-test-smoke \
   -e QPROTECT_UPSTREAM_HOST=qprotect-login-mldsa \
   -e QPROTECT_UPSTREAM_PORT=8443 \
+  -e QPROTECT_SESSION_ISSUER=qprotect-login-app \
+  -e QPROTECT_SESSION_AUDIENCE=qprotect-session-proxy \
+  -e 'QPROTECT_SESSION_PUBLIC_ROUTES=GET /,HEAD /,GET /index.html,GET /login.js,POST /api/login,POST /api/logout' \
+  -e 'QPROTECT_SESSION_RATE_LIMIT_ROUTES=POST /api/login' \
+  -e QPROTECT_SESSION_SIGN_IN_URI=/index.html \
+  -e QPROTECT_SESSION_JWKS_PATH=/.well-known/jwks.json \
   -e QPROTECT_SESSION_JWKS_CACHE_TTL_SECONDS=300 \
   -p 127.0.0.1:19448:8443 \
   -v "${cert_dir}/public-ecdsa:/etc/nginx/certs/public-ecdsa:ro" \

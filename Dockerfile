@@ -25,7 +25,7 @@ RUN wget -q "https://github.com/openssl/openssl/releases/download/openssl-${OPEN
 
 RUN tar -xf "openssl-${OPENSSL_VERSION}.tar.gz" && \
     cd "openssl-${OPENSSL_VERSION}" && \
-    ./Configure enable-fips --prefix=/opt/openssl-${OPENSSL_VERSION} \
+    ./Configure enable-fips no-tests --prefix=/opt/openssl-${OPENSSL_VERSION} \
       --openssldir=/opt/openssl-${OPENSSL_VERSION}/ssl --libdir=lib64 && \
     make -j"$(nproc)" && \
     make install_sw && \
@@ -49,7 +49,7 @@ RUN wget -q "https://openresty.org/download/openresty-${OPENRESTY_VERSION}.tar.g
       --with-threads --add-module=/src/ngx_http_qprotect_mldsa_module \
       --with-pcre-jit \
       --with-cc-opt="-I/opt/openssl-${OPENSSL_VERSION}/include" \
-      --with-ld-opt="-L/opt/openssl-${OPENSSL_VERSION}/lib64 -Wl,-rpath,/opt/openssl-${OPENSSL_VERSION}/lib64" && \
+      --with-ld-opt="-L/opt/openssl-${OPENSSL_VERSION}/lib64 -Wl,-rpath,/opt/openssl-${OPENSSL_VERSION}/lib64 -ldl" && \
     make -j"$(nproc)" && make install
 
 COPY config/openssl/openssl.cnf /opt/openssl-${OPENSSL_VERSION}/ssl/openssl.cnf
@@ -134,4 +134,4 @@ EXPOSE 8443
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD curl -kfsS https://127.0.0.1:8443/healthz || exit 1
 
-CMD ["sh", "-c", "host=${QPROTECT_UPSTREAM_HOST:-qprotect-upstream}; case \"$host\" in ''|*[!A-Za-z0-9.-]*) echo 'invalid QPROTECT_UPSTREAM_HOST' >&2; exit 1;; esac; port=${QPROTECT_UPSTREAM_PORT:-9443}; case \"$port\" in ''|*[!0-9]*) echo 'invalid QPROTECT_UPSTREAM_PORT' >&2; exit 1;; esac; sed -e \"s|{{QPROTECT_UPSTREAM_HOST}}|$host|g\" -e \"s|{{QPROTECT_UPSTREAM_PORT}}|$port|g\" /opt/openresty/nginx/conf/nginx.conf > /tmp/nginx.conf && exec /opt/openresty/nginx/sbin/nginx -p /opt/openresty/nginx/ -c /tmp/nginx.conf -g 'daemon off;'"]
+CMD ["sh", "-c", "host=${QPROTECT_UPSTREAM_HOST:-qprotect-upstream}; case \"$host\" in ''|*[!A-Za-z0-9.-]*) echo 'invalid QPROTECT_UPSTREAM_HOST' >&2; exit 1;; esac; port=${QPROTECT_UPSTREAM_PORT:-9443}; case \"$port\" in ''|*[!0-9]*) echo 'invalid QPROTECT_UPSTREAM_PORT' >&2; exit 1;; esac; jwks_path=${QPROTECT_SESSION_JWKS_PATH:-/.well-known/jwks.json}; case \"$jwks_path\" in /*) ;; *) echo 'QPROTECT_SESSION_JWKS_PATH must be an absolute URI path' >&2; exit 1;; esac; case \"$jwks_path\" in *[!A-Za-z0-9._~/-]*) echo 'invalid QPROTECT_SESSION_JWKS_PATH' >&2; exit 1;; esac; case \"/$jwks_path/\" in *'/../'*|*'/./'*) echo 'invalid QPROTECT_SESSION_JWKS_PATH' >&2; exit 1;; esac; sed -e \"s|{{QPROTECT_UPSTREAM_HOST}}|$host|g\" -e \"s|{{QPROTECT_UPSTREAM_PORT}}|$port|g\" -e \"s|{{QPROTECT_SESSION_JWKS_PATH}}|$jwks_path|g\" /opt/openresty/nginx/conf/nginx.conf > /tmp/nginx.conf && exec /opt/openresty/nginx/sbin/nginx -p /opt/openresty/nginx/ -c /tmp/nginx.conf -g 'daemon off;'"]

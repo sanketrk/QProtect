@@ -1,5 +1,28 @@
 worker_processes auto;
+env QPROTECT_SESSION_ISSUER;
+env QPROTECT_SESSION_AUDIENCE;
+env QPROTECT_SESSION_ALGORITHM;
+env QPROTECT_SESSION_HS256_KID;
+env QPROTECT_PKCS11_MODULE;
+env QPROTECT_PKCS11_TOKEN_LABEL;
+env QPROTECT_PKCS11_KEY_LABEL;
+env QPROTECT_PKCS11_PIN_FILE;
+env FXPKCS11_CFG;
+env QPROTECT_SESSION_PUBLIC_ROUTES;
+env QPROTECT_SESSION_RATE_LIMIT_ROUTES;
+env QPROTECT_SESSION_RATE_LIMIT_MAX;
+env QPROTECT_SESSION_RATE_LIMIT_WINDOW_SECONDS;
+env QPROTECT_SESSION_SIGN_IN_URI;
+env QPROTECT_SESSION_MAX_TOKEN_AGE_SECONDS;
+env QPROTECT_SESSION_MAX_TOKEN_LIFETIME_SECONDS;
+env QPROTECT_SESSION_CLOCK_SKEW_SECONDS;
 env QPROTECT_SESSION_JWKS_CACHE_TTL_SECONDS;
+env QPROTECT_SESSION_JWKS_STALE_TTL_SECONDS;
+env QPROTECT_SESSION_VERIFY_FAILURE_LIMIT;
+env QPROTECT_SESSION_VERIFY_FAILURE_WINDOW_SECONDS;
+env QPROTECT_SESSION_VERIFY_CONCURRENCY_LIMIT;
+env QPROTECT_SESSION_VERIFY_INFLIGHT_TTL_SECONDS;
+env QPROTECT_SESSION_AUTH_LOG_WINDOW_SECONDS;
 
 error_log /opt/openresty/nginx/logs/error.log notice;
 pid /var/run/nginx.pid;
@@ -12,7 +35,7 @@ thread_pool qprotect_mldsa_verify threads=4 max_queue=256;
 
 http {
     lua_shared_dict qprotect_jwks 128k;
-    lua_shared_dict qprotect_login_limit 1m;
+    lua_shared_dict qprotect_request_limit 1m;
     lua_shared_dict qprotect_verify_failures 1m;
     lua_shared_dict qprotect_verify_inflight 1m;
     lua_shared_dict qprotect_auth_failure_logs 1m;
@@ -49,6 +72,7 @@ http {
         listen 8443 ssl;
         server_name _;
         set $qprotect_session_decision "";
+        set $qprotect_session_algorithm "";
         set $qprotect_mldsa_result "";
         add_header Strict-Transport-Security "max-age=31536000" always;
 
@@ -72,10 +96,11 @@ http {
             proxy_set_header Cookie "";
             proxy_set_header X-QProtect-MLDSA-Public "";
             proxy_set_header X-QProtect-MLDSA-Token "";
+            proxy_set_header X-QProtect-HS256-Token "";
             proxy_set_header Authorization "";
             proxy_set_header Connection "";
             proxy_set_header Accept "application/json";
-            proxy_pass https://demo_upstream/.well-known/jwks.json;
+            proxy_pass https://demo_upstream{{QPROTECT_SESSION_JWKS_PATH}};
             proxy_ssl_server_name on;
             proxy_ssl_protocols TLSv1.3;
             proxy_ssl_conf_command Groups X25519MLKEM768;
@@ -96,6 +121,7 @@ http {
             proxy_http_version 1.1;
             proxy_set_header X-QProtect-MLDSA-Public "";
             proxy_set_header X-QProtect-MLDSA-Token "";
+            proxy_set_header X-QProtect-HS256-Token "";
             proxy_set_header Authorization "";
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
@@ -120,6 +146,7 @@ http {
             proxy_http_version 1.1;
             proxy_set_header X-QProtect-MLDSA-Public "";
             proxy_set_header X-QProtect-MLDSA-Token "";
+            proxy_set_header X-QProtect-HS256-Token "";
             proxy_set_header Authorization "";
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;

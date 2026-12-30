@@ -1,0 +1,6 @@
+# Copy this file to sunpkcs11.cfg in the FXPKCS11 directory mounted by
+# docker-compose.futurex-hs256.yml. Adjust the module path/slot to match the
+# package and the token selected in fxpkcs11.cfg.
+name = QProtectFuturex
+library = /opt/fxpkcs11/x64/OpenSSL-3.x/libfxpkcs11.so
+slotListIndex = 0

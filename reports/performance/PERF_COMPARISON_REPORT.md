@@ -6,7 +6,7 @@
 
 ## Summary
 
-QProtect currently supports ML-DSA-65 session JWS only. Its native NGINX module verifies ML-DSA signatures with OpenSSL on the NGINX thread pool. HS256 and the separate Go signer/verifier services have been removed.
+These measurements cover the ML-DSA-65 session JWS path only. Its native NGINX module verifies ML-DSA signatures with OpenSSL on the NGINX thread pool. An optional HS256/PKCS#11 path was added separately; this report contains no HSM measurements. The separate Go signer/verifier services remain removed.
 
 The latest valid-cookie verifier-path run measured a pooled **p55 of 4.039 ms** and **p99 of 9.724 ms** across 210,916 requests. The three trials averaged 2,343.25 requests/s with zero errors. On `/api/workload`, a same-size ignored-cookie control averaged 2,748.04 requests/s and p95 5.966 ms; the valid-cookie path averaged 2,307.81 requests/s and p95 7.020 ms. The valid-cookie path includes cookie parsing, cached-key lookup, native OpenSSL verification, and header handoff, not just the cryptographic operation.
 

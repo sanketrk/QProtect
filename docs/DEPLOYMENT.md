@@ -116,6 +116,114 @@ Open `https://localhost:9448` and sign in with the credentials you supplied in
 `DEMO_USERNAME` and `DEMO_PASSWORD_BCRYPT`. Stop the stack with
 `docker compose -f deploy/compose/docker-compose.prebuilt-hybrid.yml down`.
 
+### QProtect session policy
+
+The proxy reads session policy from environment variables. The Compose demo
+provides LoginApp example defaults; override them in the environment or in the
+Compose file for another application. Set the issuer and audience to values
+that the application actually puts in its signed token. Public route entries
+use `METHOD /path`; a trailing `*` matches a path prefix. An empty public-route
+setting means every application route requires a valid session. Rate limits
+use the same route syntax and are disabled when the route list is empty.
+
+| Variable | Purpose | Demo default |
+|:--|:--|:--|
+| `QPROTECT_SESSION_ALGORITHM` | Selects `ML-DSA-65` or `HS256`; set the same value in LoginApp and QProtect | `ML-DSA-65` |
+| `QPROTECT_SESSION_HS256_KID` | Expected HSM key ID for HS256; set identically in LoginApp and QProtect | unset |
+| `QPROTECT_SESSION_ISSUER` | Required token `iss` claim | `qprotect-login-app` |
+| `QPROTECT_SESSION_AUDIENCE` | Required token `aud` claim | `qprotect-session-proxy` |
+| `QPROTECT_SESSION_PUBLIC_ROUTES` | Routes allowed without a session | LoginApp sign-in, login, and logout routes |
+| `QPROTECT_SESSION_RATE_LIMIT_ROUTES` | Routes to limit by client IP | `POST /api/login` |
+| `QPROTECT_SESSION_RATE_LIMIT_MAX` / `...WINDOW_SECONDS` | Requests allowed per route and client IP per window | `10` / `60` |
+| `QPROTECT_SESSION_SIGN_IN_URI` | Redirect target for HTML requests with no valid session; empty returns 401 | `/index.html` |
+| `QPROTECT_SESSION_MAX_TOKEN_AGE_SECONDS` | Maximum age of the token's `iat` | `900` |
+| `QPROTECT_SESSION_MAX_TOKEN_LIFETIME_SECONDS` | Maximum `exp - iat` | `900` |
+| `QPROTECT_SESSION_CLOCK_SKEW_SECONDS` | Allowed timestamp skew | `30` |
+| `QPROTECT_SESSION_JWKS_PATH` | JWKS resource path on the upstream | `/.well-known/jwks.json` |
+| `QPROTECT_SESSION_JWKS_CACHE_TTL_SECONDS` / `...STALE_TTL_SECONDS` | Fresh and stale-if-error JWKS cache windows | `300` / `900` |
+| `QPROTECT_SESSION_VERIFY_FAILURE_LIMIT` / `...WINDOW_SECONDS` | Invalid signatures allowed per client IP and window | `30` / `60` |
+| `QPROTECT_SESSION_VERIFY_CONCURRENCY_LIMIT` / `...INFLIGHT_TTL_SECONDS` | Concurrent verifications per client IP and reservation expiry | `2` / `60` |
+| `QPROTECT_SESSION_AUTH_LOG_WINDOW_SECONDS` | Per-client auth-failure log sampling window | `60` |
+| `QPROTECT_PKCS11_MODULE`, `...TOKEN_LABEL`, `...KEY_LABEL`, `...PIN_FILE` | QProtect vendor module and HSM key selection | unset; HS256 only |
+| `QPROTECT_PKCS11_JAVA_CONFIG` | LoginApp SunPKCS11 provider config path | unset; HS256 only |
+
+These settings define application route and claim policy and select the
+session JWS algorithm. They do not add application-specific endpoints to the
+proxy.
+
+### Session cookie contract
+
+An application only needs to issue this cookie for routes that QProtect is
+configured to protect. A request to a route listed in
+`QPROTECT_SESSION_PUBLIC_ROUTES` does not need a session cookie. An application
+that does not use cookie sessions can mark its routes public; QProtect then
+provides TLS and proxying for those routes without session authentication.
+Every route omitted from that list requires a valid cookie and gets `401` (or
+the configured sign-in redirect for HTML requests) when the cookie is absent
+or invalid.
+
+For protected routes, the browser sends the session in the HTTP `Cookie`
+request header. The reference format is:
+
+| Part | Required format |
+|:--|:--|
+| Cookie names | ML-DSA mode uses `QPROTECT_SESSION_MLDSA65_0` through `_3`; HS256 mode uses `QPROTECT_SESSION_HS256_0` through `_3`. Indexes start at 0 with no gaps. QProtect orders chunks by index. The matching unchunked cookie name is also accepted. Do not send both formats together. |
+| Chunk values | Consecutive pieces of one compact JWS string, each at most 3,000 characters; at most four chunks (12,000 characters total). Missing, duplicate, or out-of-range chunks are rejected. |
+| JWS | Three compact segments: base64url protected header, base64url JSON payload, and a signature. |
+| Header | `alg` is the configured `ML-DSA-65` or `HS256`, `typ: JWT`, and a nonempty `kid`. ML-DSA `kid` selects a public key from JWKS; HS256 `kid` must equal `QPROTECT_SESSION_HS256_KID` and selects the configured HSM key. |
+| Claims | Nonempty string `sub`, configured `iss` and `aud`, numeric `iat` and `exp`; optional numeric `nbf`. Age, lifetime, and clock-skew limits come from the session policy settings above. |
+| Cookie attributes | Set `HttpOnly`, `Secure`, `SameSite=Strict`, and `Path=/`. Set cookie lifetime no longer than the token's `exp`. |
+
+The browser joins no chunks itself: it sends each cookie pair in the request
+header, and QProtect orders and reassembles the pieces before parsing and
+verifying the JWS. The selected algorithm determines the cookie name and
+signature verification path. Chunk size/count, route policy, and token claims
+are deployment settings or shared LoginApp/QProtect configuration.
+
+### HS256 with PKCS#11
+
+Set `QPROTECT_SESSION_ALGORITHM=HS256` in LoginApp and QProtect and configure
+the same `QPROTECT_SESSION_HS256_KID` in both. Provision a shared HSM secret
+key of at least 32 random bytes with `CKM_SHA256_HMAC` and both signing and
+verification enabled. LoginApp
+uses the JDK `SunPKCS11` provider and a provider config file
+(`QPROTECT_PKCS11_JAVA_CONFIG`) that points to the vendor module. QProtect
+loads that module by absolute path from `QPROTECT_PKCS11_MODULE` and calls
+PKCS#11 `C_Verify` inside its bounded native verifier pool. Both services read
+the PIN from `QPROTECT_PKCS11_PIN_FILE`; mount it read-only with mode `0400`,
+or `0440` with a service-only group, and permissions that let the service UID
+read it. Configure
+`QPROTECT_PKCS11_TOKEN_LABEL` and `QPROTECT_PKCS11_KEY_LABEL` on QProtect and
+`QPROTECT_PKCS11_KEY_LABEL` on LoginApp.
+
+The standard PKCS#11 API does not make every vendor module plug-and-play.
+Qualify the module for its OS/architecture, token and key provisioning,
+`CKM_SHA256_HMAC`, concurrent use, JDK SunPKCS11 compatibility, and dependent
+libraries. Mount vendor files read-only; keep the module and PIN out of the
+repository. HS256 uses the same HSM-resident secret for signing and
+verification and does not publish JWKS. HMAC signing runs on a LoginApp
+request thread; QProtect verification runs on its native bounded worker pool.
+ML-DSA-65 with JWKS remains the default mode.
+
+For Futurex local testing, use
+`deploy/compose/docker-compose.futurex-hs256.yml` as the Compose override.
+Mount the extracted FXPKCS11 package directory, its connection config and
+certificates, and a separate PIN file. The overlay sets `FXPKCS11_CFG` in both
+containers. Run Futurex's `configTest` and `PKCS11Manager` first to confirm the
+client package can reach the HSM. Futurex's current Linux guide lists the x64
+OpenSSL 3 module at `x64/OpenSSL-3.x/libfxpkcs11.so`, and says the tarball is
+downloaded from the Futurex Portal. This host builds Linux ARM64 images, so
+the containers need Linux AMD64 images. Docker Buildx here supports AMD64
+emulation for functional checks, but that is not representative for
+performance measurements. Futurex documents TCP 9100 as the default Excrypt
+port. See the [FXPKCS11 install
+guide](https://docs.futurex.com/Integrations/HSM/Generic/Generic_Futurex_PKCS_11/Install_Futurex_PKCS_11_FXPKCS11)
+and [configuration guide](https://docs.futurex.com/Integrations/HSM/Generic/Generic_Futurex_PKCS_11/Edit_the_Futurex_PKCS_11_configuration_file).
+
+In the OpenShift full-PQC reference, the JWKS URI is set in the mounted NGINX
+ConfigMap (`qprotect-full-pqc-nginx.conf`); update the three internal JWKS
+`proxy_pass` paths there to match the issuer.
+
 For OpenShift, mount the ML-DSA key Secret read-only into LoginApp and
 configure `QPROTECT_SIGNING_KEYS` and `QPROTECT_SESSION_JWS_KEY_ID`. Create the
 ML-DSA public-key and internal-CA Secrets from your deployment PKI

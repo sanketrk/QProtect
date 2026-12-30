@@ -1,0 +1,27 @@
+services:
+  qprotect:
+    platform: linux/amd64
+    environment:
+      QPROTECT_SESSION_ALGORITHM: HS256
+      QPROTECT_SESSION_HS256_KID: ${QPROTECT_SESSION_HS256_KID:?set a stable HMAC key ID}
+      QPROTECT_PKCS11_MODULE: ${QPROTECT_PKCS11_MODULE:-/opt/fxpkcs11/x64/OpenSSL-3.x/libfxpkcs11.so}
+      QPROTECT_PKCS11_TOKEN_LABEL: ${QPROTECT_PKCS11_TOKEN_LABEL:-Futurex}
+      QPROTECT_PKCS11_KEY_LABEL: ${QPROTECT_PKCS11_KEY_LABEL:?set the HSM secret-key label}
+      QPROTECT_PKCS11_PIN_FILE: /run/secrets/fxpkcs11-pin
+      FXPKCS11_CFG: /opt/fxpkcs11/fxpkcs11.cfg
+    volumes:
+      - ${FUTUREX_FXPKCS11_DIR:?set the host FXPKCS11 directory}:/opt/fxpkcs11:ro
+      - ${FUTUREX_PIN_HOST_FILE:?set the host PIN file}:/run/secrets/fxpkcs11-pin:ro
+
+  login-app:
+    platform: linux/amd64
+    environment:
+      QPROTECT_SESSION_ALGORITHM: HS256
+      QPROTECT_SESSION_HS256_KID: ${QPROTECT_SESSION_HS256_KID:?set a stable HMAC key ID}
+      QPROTECT_PKCS11_JAVA_CONFIG: /opt/fxpkcs11/sunpkcs11.cfg
+      QPROTECT_PKCS11_PIN_FILE: /run/secrets/fxpkcs11-pin
+      QPROTECT_PKCS11_KEY_LABEL: ${QPROTECT_PKCS11_KEY_LABEL:?set the HSM secret-key label}
+      FXPKCS11_CFG: /opt/fxpkcs11/fxpkcs11.cfg
+    volumes:
+      - ${FUTUREX_FXPKCS11_DIR:?set the host FXPKCS11 directory}:/opt/fxpkcs11:ro
+      - ${FUTUREX_PIN_HOST_FILE:?set the host PIN file}:/run/secrets/fxpkcs11-pin:ro

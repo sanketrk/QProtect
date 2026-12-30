@@ -1,0 +1,24 @@
+services:
+  qprotect:
+    environment:
+      QPROTECT_SESSION_ALGORITHM: HS256
+      QPROTECT_SESSION_HS256_KID: ${QPROTECT_SESSION_HS256_KID:?set a stable HMAC key ID}
+      QPROTECT_PKCS11_MODULE: /opt/qprotect/pkcs11/libvendor-pkcs11.so
+      QPROTECT_PKCS11_TOKEN_LABEL: ${QPROTECT_PKCS11_TOKEN_LABEL:?set the PKCS11 token label}
+      QPROTECT_PKCS11_KEY_LABEL: ${QPROTECT_PKCS11_KEY_LABEL:?set the PKCS11 secret-key label}
+      QPROTECT_PKCS11_PIN_FILE: /run/secrets/qprotect-pkcs11-pin
+    volumes:
+      - ${QPROTECT_PKCS11_MODULE_DIR:?set the host directory containing the vendor module}:/opt/qprotect/pkcs11:ro
+      - ${QPROTECT_PKCS11_PIN_HOST_FILE:?set the host PIN file}:/run/secrets/qprotect-pkcs11-pin:ro
+
+  login-app:
+    environment:
+      QPROTECT_SESSION_ALGORITHM: HS256
+      QPROTECT_SESSION_HS256_KID: ${QPROTECT_SESSION_HS256_KID:?set a stable HMAC key ID}
+      QPROTECT_PKCS11_JAVA_CONFIG: /etc/qprotect/pkcs11/p11.cfg
+      QPROTECT_PKCS11_PIN_FILE: /run/secrets/qprotect-pkcs11-pin
+      QPROTECT_PKCS11_KEY_LABEL: ${QPROTECT_PKCS11_KEY_LABEL:?set the PKCS11 secret-key label}
+    volumes:
+      - ${QPROTECT_PKCS11_MODULE_DIR:?set the host directory containing the vendor module}:/opt/qprotect/pkcs11:ro
+      - ${QPROTECT_PKCS11_PIN_HOST_FILE:?set the host PIN file}:/run/secrets/qprotect-pkcs11-pin:ro
+      - ${QPROTECT_PKCS11_JAVA_CONFIG_HOST_FILE:?set a SunPKCS11 config file}:/etc/qprotect/pkcs11/p11.cfg:ro

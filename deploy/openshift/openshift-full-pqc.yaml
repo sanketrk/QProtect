@@ -26,6 +26,52 @@ spec:
               value: login-app
             - name: QPROTECT_UPSTREAM_PORT
               value: "8443"
+            - name: QPROTECT_SESSION_ISSUER
+              value: qprotect-login-app
+            - name: QPROTECT_SESSION_ALGORITHM
+              value: ML-DSA-65
+            - name: QPROTECT_SESSION_HS256_KID
+              value: ""
+            - name: QPROTECT_PKCS11_MODULE
+              value: ""
+            - name: QPROTECT_PKCS11_TOKEN_LABEL
+              value: ""
+            - name: QPROTECT_PKCS11_KEY_LABEL
+              value: ""
+            - name: QPROTECT_PKCS11_PIN_FILE
+              value: ""
+            - name: QPROTECT_SESSION_AUDIENCE
+              value: qprotect-session-proxy
+            - name: QPROTECT_SESSION_PUBLIC_ROUTES
+              value: "GET /,HEAD /,GET /index.html,GET /login.js,POST /api/login,POST /api/logout"
+            - name: QPROTECT_SESSION_RATE_LIMIT_ROUTES
+              value: "POST /api/login"
+            - name: QPROTECT_SESSION_RATE_LIMIT_MAX
+              value: "10"
+            - name: QPROTECT_SESSION_RATE_LIMIT_WINDOW_SECONDS
+              value: "60"
+            - name: QPROTECT_SESSION_SIGN_IN_URI
+              value: /index.html
+            - name: QPROTECT_SESSION_MAX_TOKEN_AGE_SECONDS
+              value: "900"
+            - name: QPROTECT_SESSION_MAX_TOKEN_LIFETIME_SECONDS
+              value: "900"
+            - name: QPROTECT_SESSION_CLOCK_SKEW_SECONDS
+              value: "30"
+            - name: QPROTECT_SESSION_JWKS_CACHE_TTL_SECONDS
+              value: "300"
+            - name: QPROTECT_SESSION_JWKS_STALE_TTL_SECONDS
+              value: "900"
+            - name: QPROTECT_SESSION_VERIFY_FAILURE_LIMIT
+              value: "30"
+            - name: QPROTECT_SESSION_VERIFY_FAILURE_WINDOW_SECONDS
+              value: "60"
+            - name: QPROTECT_SESSION_VERIFY_CONCURRENCY_LIMIT
+              value: "2"
+            - name: QPROTECT_SESSION_VERIFY_INFLIGHT_TTL_SECONDS
+              value: "60"
+            - name: QPROTECT_SESSION_AUTH_LOG_WINDOW_SECONDS
+              value: "60"
           ports:
             - name: https
               containerPort: 8443

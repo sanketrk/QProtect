@@ -3,17 +3,23 @@
 Browser-facing test application for QProtect.
 
 The demo login issues a short-lived JWS in `HttpOnly`, `Secure`, `SameSite=Strict`
-cookies. Tokens are split into 3,000-character chunks named
-`QPROTECT_SESSION_MLDSA65_0`, `QPROTECT_SESSION_MLDSA65_1`, and so on. QProtect
-requires contiguous, unique chunks, reassembles the token, checks its issuer
+cookies. By default it uses ML-DSA-65 and splits tokens into 3,000-character
+chunks named `QPROTECT_SESSION_MLDSA65_0`, `QPROTECT_SESSION_MLDSA65_1`, and so
+on. Optional HS256 mode uses `QPROTECT_SESSION_HS256` with the same chunking
+rules. QProtect
+reassembles contiguous, unique chunks (up to four, 3,000 characters each),
+checks its issuer
 and audience, verifies it, and only then forwards protected requests. Requests
 without a valid cookie receive `401` (or redirect to the sign-in page for HTML
 navigation). Only the sign-in page and script, `POST /api/login`, and
 `POST /api/logout` are available without a session for application traffic;
 QProtect's local health/readiness probes remain available to platform checks.
+This is the reference application's configured route policy: other
+applications can make different routes public, and only routes configured as
+protected require this cookie. See the [cookie contract](../docs/DEPLOYMENT.md#session-cookie-contract).
 LoginApp also validates the token for `/api/session`.
-The workspace **Log out** button calls `POST /api/logout`, which expires the
-ML-DSA cookie chunks and the legacy unchunked cookie name, then returns the
+The workspace **Log out** button calls `POST /api/logout`, which expires both
+algorithm cookie names and their chunks, then returns the
 browser to the sign-in page. A copied bearer token remains valid until its
 15-minute expiry; this deployment has no shared token-revocation store.
 
@@ -73,6 +79,88 @@ docker compose -f deploy/compose/docker-compose.prebuilt-hybrid.yml up -d --buil
 
 The session cookie is `HttpOnly`, `Secure`, and `SameSite=Strict`. This is a
 local demonstration, not a bank-production authentication system.
+
+## Optional HS256 with PKCS#11
+
+Set `QPROTECT_SESSION_ALGORITHM=HS256` in both LoginApp and QProtect and set
+`QPROTECT_SESSION_HS256_KID` to the same stable key ID in each. The `kid` is
+the JWS key identifier; it does not identify a public JWKS entry in this mode.
+Configure `QPROTECT_PKCS11_TOKEN_LABEL` and `QPROTECT_PKCS11_KEY_LABEL` with
+the HSM token and secret-key labels. Provision one HSM-resident secret key
+that is at least 32 random bytes and supports `CKM_SHA256_HMAC` signing and
+verification. LoginApp uses the
+JDK `SunPKCS11` provider through `QPROTECT_PKCS11_JAVA_CONFIG`; the example is
+in [pkcs11-java.cfg.example](../deploy/compose/pkcs11-java.cfg.example).
+QProtect loads the same vendor module from `QPROTECT_PKCS11_MODULE` and calls
+PKCS#11 `C_Verify`.
+
+For local Compose, use `deploy/compose/docker-compose.pkcs11-hs256.yml` as an
+override. Point its module directory, PIN file, and Java provider config
+variables at deployment-owned files. The PIN file must be mode `0400`, or
+`0440` with a group limited to the service, and readable by the service UID.
+The example module path is
+`/opt/qprotect/pkcs11/libvendor-pkcs11.so`; update the Java provider config if
+the vendor library has a different name or path. Set `slotListIndex` to the
+HSM slot selected by the vendor configuration; QProtect independently matches
+the configured token label. Keep the vendor module and PIN outside Git.
+
+Example invocation after exporting the required `QPROTECT_PKCS11_*` values:
+
+```sh
+docker compose \
+  -f deploy/compose/docker-compose.prebuilt-hybrid.yml \
+  -f deploy/compose/docker-compose.pkcs11-hs256.yml up -d
+```
+
+For Futurex, use `deploy/compose/docker-compose.futurex-hs256.yml` instead of
+the generic override. `FUTUREX_FXPKCS11_DIR` must point to the extracted
+Futurex package directory containing `fxpkcs11.cfg`, its connection
+certificates, and the selected `libfxpkcs11.so`. The overlay sets
+`FXPKCS11_CFG` for both containers and mounts the vendor files read-only. Copy
+[`sunpkcs11-futurex.cfg.example`](../deploy/compose/sunpkcs11-futurex.cfg.example)
+to `sunpkcs11.cfg` in that directory and adjust its library path and slot to
+match the package and HSM configuration. Put the HSM operator PIN in
+`FUTUREX_PIN_HOST_FILE`; remove the operator password from the vendor config
+after enabling PIN-file login. Keep the package, config, certificates, and PIN
+out of Git.
+
+Futurex distributes FXPKCS11 through its portal; a CryptoHub endpoint package
+can also contain the module and connection material. Current Futurex Linux
+instructions list an x64 OpenSSL 3 build at
+`x64/OpenSSL-3.x/libfxpkcs11.so`, with `fxpkcs11.cfg` at the package root.
+The configuration must include the HSM endpoint and connection certificates;
+it can supply passwords through environment-variable references. The
+QProtect image built here is Linux ARM64, so this x64 module requires Linux
+AMD64 images. Docker Buildx on this Apple Silicon Mac supports AMD64 emulation,
+which is suitable for functional testing but not performance measurements.
+Run Futurex `configTest` and `PKCS11Manager` against the HSM before starting
+the app. HSM connectivity must also be allowed from the containers (Futurex
+documents TCP 9100 as the default
+Excrypt port). See Futurex's [FXPKCS11 installation
+guide](https://docs.futurex.com/Integrations/HSM/Generic/Generic_Futurex_PKCS_11/Install_Futurex_PKCS_11_FXPKCS11),
+[FXPKCS11 configuration guide](https://docs.futurex.com/Integrations/HSM/Generic/Generic_Futurex_PKCS_11/Edit_the_Futurex_PKCS_11_configuration_file),
+and [CryptoHub client setup](https://openvpn.net/as-docs/v3/tutorials/tutorial--epki-with-futurex-cryptohub/).
+
+Build the Linux AMD64 test images on this Mac with:
+
+```sh
+docker build --platform linux/amd64 --build-arg QPROTECT_BUILD_PROFILE=hybrid -t qprotect:futurex-test .
+docker build --platform linux/amd64 -t qprotect-login-app:futurex-test ./login-app
+```
+
+Then set `QPROTECT_IMAGE=qprotect:futurex-test` and
+`LOGIN_APP_IMAGE=qprotect-login-app:futurex-test` when starting the base
+Compose file with the Futurex override.
+
+PKCS#11 standardizes the API, but it does not guarantee identical module
+configuration, key provisioning, mechanism availability, or behavior across
+vendors. Qualify the selected module for the target OS/architecture,
+`CKM_SHA256_HMAC`, concurrent calls from the verifier pool, and JDK SunPKCS11
+compatibility. The HMAC key stays in the HSM when the vendor module supports
+non-extractable keys. LoginApp signs on its request thread; QProtect verifies
+on its bounded native worker pool. HS256 does not publish JWKS because the
+verification key is symmetric. ML-DSA/JWKS remains the default and does not
+need PKCS#11.
 
 The browser is not reliable evidence of the negotiated TLS key-exchange group;
 browser user-space APIs generally do not expose that detail. Use QProtect's

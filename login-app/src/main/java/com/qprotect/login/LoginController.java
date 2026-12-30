@@ -10,9 +10,15 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.LinkOption;
 import java.security.KeyFactory;
+import java.security.KeyStore;
 import java.security.PrivateKey;
+import java.security.Provider;
+import java.security.Security;
 import java.security.Signature;
+import javax.crypto.Mac;
+import javax.crypto.SecretKey;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.time.Instant;
@@ -40,21 +46,25 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @RestController
 public class LoginController {
-  private static final String JWS_ALGORITHM = "ML-DSA-65";
+  private static final String SESSION_ALGORITHM = System.getenv().getOrDefault("QPROTECT_SESSION_ALGORITHM", "ML-DSA-65");
   private static final System.Logger LOGGER = System.getLogger(LoginController.class.getName());
-  private static final String JWS_ISSUER = "qprotect-login-app";
-  private static final String JWS_AUDIENCE = "qprotect-session-proxy";
-  private static final String COOKIE_NAME = "QPROTECT_SESSION_MLDSA65";
+  private static final String JWS_ISSUER = System.getenv().getOrDefault("QPROTECT_SESSION_ISSUER", "qprotect-login-app");
+  private static final String JWS_AUDIENCE = System.getenv().getOrDefault("QPROTECT_SESSION_AUDIENCE", "qprotect-session-proxy");
+  private static final String COOKIE_NAME = "HS256".equals(SESSION_ALGORITHM)
+      ? "QPROTECT_SESSION_HS256" : "QPROTECT_SESSION_MLDSA65";
   private static final int COOKIE_CHUNK_SIZE = 3000;
   private static final int MAX_COOKIE_CHUNKS = 4;
   private static final String USERNAME = System.getenv().getOrDefault("DEMO_USERNAME", "");
   private static final String PASSWORD_HASH = System.getenv().getOrDefault("DEMO_PASSWORD_BCRYPT", "");
   private static final Path SIGNING_KEYS_DIR = signingKeysDirectory();
-  private static final String SIGNING_KEY_ID = System.getenv().getOrDefault("QPROTECT_SESSION_JWS_KEY_ID", "login-session-65");
+  private static final String SIGNING_KEY_ID = "HS256".equals(SESSION_ALGORITHM)
+      ? System.getenv().getOrDefault("QPROTECT_SESSION_HS256_KID", "")
+      : System.getenv().getOrDefault("QPROTECT_SESSION_JWS_KEY_ID", "login-session-65");
   private static final BCryptPasswordEncoder PASSWORD_ENCODER = new BCryptPasswordEncoder();
   private static final String DUMMY_PASSWORD_HASH = createDummyPasswordHash();
   private static final ObjectMapper JSON = new ObjectMapper();
-  private static final MlDsaKeyMaterial ML_DSA_KEYS = loadMlDsaKeyMaterial();
+  private static final MlDsaKeyMaterial ML_DSA_KEYS = "ML-DSA-65".equals(SESSION_ALGORITHM) ? loadMlDsaKeyMaterial() : null;
+  private static final Pkcs11HmacMaterial HS256_KEYS = "HS256".equals(SESSION_ALGORITHM) ? loadPkcs11HmacMaterial() : null;
   private static final ConcurrentHashMap<String, CachedPublicKey> PUBLIC_KEYS = new ConcurrentHashMap<>();
 
   @GetMapping(value = "/api/session", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -76,6 +86,10 @@ public class LoginController {
   @GetMapping(value = "/.well-known/jwks.json", produces = MediaType.APPLICATION_JSON_VALUE)
   public Map<String, Object> jwks(HttpServletResponse response) {
     try {
+      if (!"ML-DSA-65".equals(SESSION_ALGORITHM)) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        return Map.of("keys", List.of());
+      }
       List<Map<String, Object>> keys = new ArrayList<>();
       try (var directories = Files.list(SIGNING_KEYS_DIR)) {
         for (Path directory : directories.filter(Files::isDirectory).sorted(Comparator.naturalOrder()).toList()) {
@@ -161,8 +175,12 @@ public class LoginController {
       return Map.of("authenticated", false, "error", "origin not allowed");
     }
     clearCookie(COOKIE_NAME, response);
+    String alternateCookieName = "HS256".equals(SESSION_ALGORITHM)
+        ? "QPROTECT_SESSION_MLDSA65" : "QPROTECT_SESSION_HS256";
+    clearCookie(alternateCookieName, response);
     for (int index = 0; index < MAX_COOKIE_CHUNKS; index++) {
       clearCookie(COOKIE_NAME + "_" + index, response);
+      clearCookie(alternateCookieName + "_" + index, response);
     }
     response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
     return Map.of("authenticated", false);
@@ -211,11 +229,11 @@ public class LoginController {
       if (parts.length != 3) return null;
       Map<String, Object> header = JSON.readValue(Base64.getUrlDecoder().decode(parts[0]), new TypeReference<>() {});
       Map<String, Object> claims = JSON.readValue(Base64.getUrlDecoder().decode(parts[1]), new TypeReference<>() {});
-      if (!JWS_ALGORITHM.equals(header.get("alg")) || !"JWT".equals(header.get("typ"))) return null;
+      if (!SESSION_ALGORITHM.equals(header.get("alg")) || !"JWT".equals(header.get("typ"))) return null;
       Object keyId = header.get("kid");
       byte[] signature = Base64.getUrlDecoder().decode(parts[2]);
-      boolean valid = keyId instanceof String
-          && verifyMlDsa((String) keyId, parts[0] + "." + parts[1], signature);
+      boolean valid = keyId instanceof String && SIGNING_KEY_ID.equals(keyId)
+          && verifySignature(parts[0] + "." + parts[1], signature);
       Object issuer = claims.get("iss");
       Object audience = claims.get("aud");
       Object expiry = claims.get("exp");
@@ -262,13 +280,19 @@ public class LoginController {
 
   private String signPayload(Map<String, Object> claims) throws IOException {
     Map<String, Object> headerClaims = Map.of(
-        "alg", JWS_ALGORITHM, "kid", SIGNING_KEY_ID, "typ", "JWT");
+        "alg", SESSION_ALGORITHM, "kid", SIGNING_KEY_ID, "typ", "JWT");
     String header = Base64.getUrlEncoder().withoutPadding()
         .encodeToString(JSON.writeValueAsBytes(headerClaims));
     String encodedPayload = Base64.getUrlEncoder().withoutPadding()
         .encodeToString(JSON.writeValueAsBytes(claims));
     String signingInput = header + "." + encodedPayload;
     try {
+      if ("HS256".equals(SESSION_ALGORITHM)) {
+        Mac mac = Mac.getInstance("HmacSHA256", HS256_KEYS.provider());
+        mac.init(HS256_KEYS.key());
+        byte[] signed = mac.doFinal(signingInput.getBytes(StandardCharsets.US_ASCII));
+        return signingInput + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(signed);
+      }
       Signature signature = Signature.getInstance("ML-DSA");
       signature.initSign(ML_DSA_KEYS.privateKey());
       signature.update(signingInput.getBytes(StandardCharsets.US_ASCII));
@@ -278,6 +302,20 @@ public class LoginController {
     } catch (Exception exception) {
       throw new IllegalStateException("ML-DSA-65 signing failed", exception);
     }
+  }
+
+  private boolean verifySignature(String signingInput, byte[] signatureBytes) {
+    if ("HS256".equals(SESSION_ALGORITHM)) {
+      if (signatureBytes.length != 32 || HS256_KEYS == null) return false;
+      try {
+        Mac mac = Mac.getInstance("HmacSHA256", HS256_KEYS.provider());
+        mac.init(HS256_KEYS.key());
+        return MessageDigest.isEqual(mac.doFinal(signingInput.getBytes(StandardCharsets.US_ASCII)), signatureBytes);
+      } catch (Exception exception) {
+        return false;
+      }
+    }
+    return verifyMlDsa(SIGNING_KEY_ID, signingInput, signatureBytes);
   }
 
   private boolean verifyMlDsa(String keyId, String signingInput, byte[] signatureBytes) {
@@ -295,7 +333,54 @@ public class LoginController {
   }
 
   private boolean signingConfigured() {
-    return ML_DSA_KEYS != null;
+    return "HS256".equals(SESSION_ALGORITHM) ? HS256_KEYS != null
+        : "ML-DSA-65".equals(SESSION_ALGORITHM) && ML_DSA_KEYS != null;
+  }
+
+  private static Pkcs11HmacMaterial loadPkcs11HmacMaterial() {
+    String configPath = System.getenv("QPROTECT_PKCS11_JAVA_CONFIG");
+    String pinPath = System.getenv("QPROTECT_PKCS11_PIN_FILE");
+    String alias = System.getenv("QPROTECT_PKCS11_KEY_LABEL");
+    if (configPath == null || configPath.isBlank() || pinPath == null || pinPath.isBlank()
+        || alias == null || alias.isBlank()) {
+      LOGGER.log(System.Logger.Level.ERROR, "HS256 PKCS#11 settings are incomplete; login will return 503");
+      return null;
+    }
+    char[] pin = null;
+    try {
+      Path configFile = Path.of(configPath);
+      Path pinFile = Path.of(pinPath);
+      if (!configFile.isAbsolute() || !Files.isRegularFile(configFile, LinkOption.NOFOLLOW_LINKS)
+          || !pinFile.isAbsolute() || !Files.isRegularFile(pinFile, LinkOption.NOFOLLOW_LINKS)
+          || Files.size(pinFile) <= 0 || Files.size(pinFile) > 4096
+          || (Files.getPosixFilePermissions(pinFile).stream()
+          .anyMatch(permission -> permission.name().startsWith("OTHERS_")
+              || permission == java.nio.file.attribute.PosixFilePermission.GROUP_WRITE
+              || permission == java.nio.file.attribute.PosixFilePermission.GROUP_EXECUTE))) {
+        throw new IOException("PKCS#11 PIN file must be a private regular file");
+      }
+      pin = Files.readString(pinFile, StandardCharsets.UTF_8).stripTrailing().toCharArray();
+      if (pin.length == 0 || pin.length > 4096) throw new IOException("PKCS#11 PIN length is invalid");
+      Provider base = Security.getProvider("SunPKCS11");
+      if (base == null) throw new IOException("JDK SunPKCS11 provider is unavailable");
+      Provider provider = base.configure(configFile.toString());
+      Security.addProvider(provider);
+      KeyStore keyStore = KeyStore.getInstance("PKCS11", provider);
+      keyStore.load(null, pin);
+      var key = keyStore.getKey(alias, null);
+      if (!(key instanceof SecretKey)) throw new IOException("PKCS#11 alias is not a secret key");
+      Mac mac = Mac.getInstance("HmacSHA256", provider);
+      mac.init((SecretKey) key);
+      if (mac.doFinal("QProtect HS256 PKCS#11 key check".getBytes(StandardCharsets.US_ASCII)).length != 32) {
+        throw new IOException("PKCS#11 key does not support HMAC-SHA-256");
+      }
+      return new Pkcs11HmacMaterial(provider, (SecretKey) key);
+    } catch (Exception exception) {
+      LOGGER.log(System.Logger.Level.ERROR, "HS256 PKCS#11 key is unavailable; login will return 503");
+      return null;
+    } finally {
+      if (pin != null) Arrays.fill(pin, '\0');
+    }
   }
 
   private static String createDummyPasswordHash() {
@@ -427,6 +512,8 @@ public class LoginController {
 
   private record MlDsaKeyMaterial(PrivateKey privateKey, byte[] publicKeyBytes) {}
 
+  private record Pkcs11HmacMaterial(Provider provider, SecretKey key) {}
+
   private record CachedPublicKey(FileTime modified, long size, PublicKey publicKey, byte[] rawPublicKey) {}
 
   private record DerElement(int tag, byte[] value) {}
@@ -470,6 +557,8 @@ public class LoginController {
 
   private void setChunkedCookies(String token, HttpServletResponse response) {
     clearCookie(COOKIE_NAME, response);
+    String legacyCookieName = "HS256".equals(SESSION_ALGORITHM) ? "QPROTECT_SESSION_MLDSA65" : "QPROTECT_SESSION_HS256";
+    clearCookie(legacyCookieName, response);
     if (token.isBlank() || token.length() > COOKIE_CHUNK_SIZE * MAX_COOKIE_CHUNKS) {
       throw new IllegalStateException("session JWS is too large to fit in cookies");
     }

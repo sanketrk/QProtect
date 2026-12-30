@@ -1,32 +1,57 @@
 local cjson = require "cjson.safe"
+local function setting(name, default)
+    local value = os.getenv(name)
+    if value == nil or value == "" then return default end
+    return value
+end
+
 local chunk_size = 3000
 local max_chunks = 4
-local algorithm = "ML-DSA-65"
-local cookie_name = "QPROTECT_SESSION_MLDSA65"
-local issuer = "qprotect-login-app"
-local audience = "qprotect-session-proxy"
-local jwks_stale_ttl = 900
+local algorithm = setting("QPROTECT_SESSION_ALGORITHM", "ML-DSA-65")
+local cookie_name = algorithm == "HS256" and "QPROTECT_SESSION_HS256" or "QPROTECT_SESSION_MLDSA65"
 
--- Only the sign-in UI and session issuance/clearing routes are public.
+local function number_setting(name, default, minimum, maximum)
+    local value = tonumber(setting(name, ""))
+    if value == nil or value ~= value then return default end
+    return math.floor(math.max(minimum, math.min(maximum, value)))
+end
+
+local function route_configured(name, method, uri)
+    local configured = setting(name, "")
+    local request_path = method .. " " .. uri
+    for item in configured:gmatch("[^,]+") do
+        local route = item:match("^%s*(.-)%s*$")
+        local route_method, route_path = route:match("^(%S+)%s+(.+)$")
+        if route_method == method and route_path then
+            if route_path == uri then return true end
+            if route_path:sub(-1) == "*" then
+                local prefix = route_path:sub(1, -2)
+                if #prefix > 0 and uri:sub(1, #prefix) == prefix then return true end
+            end
+        elseif route == request_path then
+            return true
+        end
+    end
+    return false
+end
+
 local function public_request()
     local uri = ngx.var.uri
     local method = ngx.req.get_method()
-    if (uri == "/" or uri == "/index.html" or uri == "/login.js")
-        and (method == "GET" or method == "HEAD") then
-        return true
-    end
     -- This URI is only reachable through ngx.location.capture from this file;
     -- Nginx's `internal` directive rejects browser requests to it.
     if uri == "/_qprotect_jwks" and method == "GET" then return true end
-    return (uri == "/api/login" or uri == "/api/logout") and method == "POST"
+    return route_configured("QPROTECT_SESSION_PUBLIC_ROUTES", method, uri)
 end
 
 -- Client-supplied copies of these internal headers must never reach the
 -- native verifier or the upstream service.
 ngx.req.clear_header("X-QProtect-MLDSA-Public")
 ngx.req.clear_header("X-QProtect-MLDSA-Token")
+ngx.req.clear_header("X-QProtect-HS256-Token")
 ngx.var.qprotect_session_decision = ""
 ngx.var.qprotect_mldsa_result = ""
+ngx.var.qprotect_session_algorithm = ""
 
 local function b64url_decode(value)
     if type(value) ~= "string" or not value:match("^[A-Za-z0-9_-]*$") then
@@ -42,13 +67,15 @@ end
 local function reject(reason)
     local logs = ngx.shared.qprotect_auth_failure_logs
     local client_ip = ngx.var.remote_addr or "unknown"
-    if logs and logs:add("auth:" .. client_ip, true, 60) then
+    local log_window = number_setting("QPROTECT_SESSION_AUTH_LOG_WINDOW_SECONDS", 60, 1, 86400)
+    if logs and logs:add("auth:" .. client_ip, true, log_window) then
         ngx.log(ngx.WARN, "session authorization rejected client=", client_ip,
             " reason=", reason or "invalid_session")
     end
     local accept = ngx.var.http_accept or ""
-    if accept:find("text/html", 1, true) then
-        return ngx.redirect("/index.html", ngx.HTTP_MOVED_TEMPORARILY)
+    local sign_in_uri = setting("QPROTECT_SESSION_SIGN_IN_URI", "")
+    if sign_in_uri ~= "" and accept:find("text/html", 1, true) then
+        return ngx.redirect(sign_in_uri, ngx.HTTP_MOVED_TEMPORARILY)
     end
     ngx.status = ngx.HTTP_UNAUTHORIZED
     ngx.header.content_type = "application/json"
@@ -56,25 +83,32 @@ local function reject(reason)
     return ngx.exit(ngx.HTTP_UNAUTHORIZED)
 end
 
-local function rate_limit_login()
-    local limits = ngx.shared.qprotect_login_limit
+local function apply_request_rate_limit(method, uri)
+    if not route_configured("QPROTECT_SESSION_RATE_LIMIT_ROUTES", method, uri) then
+        return true
+    end
+    local limits = ngx.shared.qprotect_request_limit
     if not limits then
-        ngx.log(ngx.ERR, "login rate-limit dictionary is unavailable")
+        ngx.log(ngx.ERR, "request rate-limit dictionary is unavailable")
         ngx.status = ngx.HTTP_SERVICE_UNAVAILABLE
         return ngx.exit(ngx.HTTP_SERVICE_UNAVAILABLE)
     end
-    local key = "login:" .. (ngx.var.binary_remote_addr or ngx.var.remote_addr)
-    local count, err = limits:incr(key, 1, 0, 60)
+    local route_key = method .. " " .. uri
+    local key = "route:" .. ngx.md5(route_key) .. ":" ..
+        (ngx.var.binary_remote_addr or ngx.var.remote_addr or "unknown")
+    local window = number_setting("QPROTECT_SESSION_RATE_LIMIT_WINDOW_SECONDS", 60, 1, 86400)
+    local maximum = number_setting("QPROTECT_SESSION_RATE_LIMIT_MAX", 10, 1, 1000000)
+    local count, err = limits:incr(key, 1, 0, window)
     if not count then
-        ngx.log(ngx.ERR, "login rate-limit counter unavailable: ", err or "unknown")
+        ngx.log(ngx.ERR, "request rate-limit counter unavailable: ", err or "unknown")
         ngx.status = ngx.HTTP_SERVICE_UNAVAILABLE
         return ngx.exit(ngx.HTTP_SERVICE_UNAVAILABLE)
     end
-    if count > 10 then
-        ngx.header["Retry-After"] = "60"
+    if count > maximum then
+        ngx.header["Retry-After"] = tostring(window)
         ngx.status = 429
         ngx.header.content_type = "application/json"
-        ngx.say('{"error":"too many login attempts"}')
+        ngx.say('{"error":"request rate limit exceeded"}')
         return ngx.exit(429)
     end
     return true
@@ -87,15 +121,18 @@ local function enforce_verify_failure_limit()
         ngx.status = ngx.HTTP_SERVICE_UNAVAILABLE
         return ngx.exit(ngx.HTTP_SERVICE_UNAVAILABLE)
     end
+    local window = number_setting("QPROTECT_SESSION_VERIFY_FAILURE_WINDOW_SECONDS", 60, 1, 86400)
+    local maximum = number_setting("QPROTECT_SESSION_VERIFY_FAILURE_LIMIT", 30, 1, 1000000)
     local key = "verify:" .. (ngx.var.binary_remote_addr or ngx.var.remote_addr)
     local failures = limits:get(key) or 0
-    if failures >= 30 then
+    if failures >= maximum then
         local logs = ngx.shared.qprotect_auth_failure_logs
         local client_ip = ngx.var.remote_addr or "unknown"
-        if logs and logs:add("verify-limit:" .. client_ip, true, 60) then
+        local log_window = number_setting("QPROTECT_SESSION_AUTH_LOG_WINDOW_SECONDS", 60, 1, 86400)
+        if logs and logs:add("verify-limit:" .. client_ip, true, log_window) then
             ngx.log(ngx.WARN, "session verifier rate-limited client=", client_ip)
         end
-        ngx.header["Retry-After"] = "60"
+        ngx.header["Retry-After"] = tostring(window)
         ngx.header.content_type = "application/json"
         ngx.say('{"error":"too many invalid session signatures"}')
         return ngx.exit(429)
@@ -150,8 +187,8 @@ local function verify_mldsa65(signature, kid, token)
     if type(kid) ~= "string" or #kid == 0 or #kid > 128 or #signature ~= 3309 then return false end
     local cache = ngx.shared.qprotect_jwks
     if not cache then return nil, "unavailable" end
-    local ttl = tonumber(os.getenv("QPROTECT_SESSION_JWKS_CACHE_TTL_SECONDS")) or 300
-    ttl = math.max(5, math.min(ttl, 3600))
+    local ttl = number_setting("QPROTECT_SESSION_JWKS_CACHE_TTL_SECONDS", 300, 5, 3600)
+    local stale_ttl = number_setting("QPROTECT_SESSION_JWKS_STALE_TTL_SECONDS", 900, 1, 86400)
 
     local function fetch_jwks()
         local res = ngx.location.capture("/_qprotect_jwks")
@@ -187,9 +224,9 @@ local function verify_mldsa65(signature, kid, token)
             return nil
         end
         local encoded = cjson.encode(valid)
-        if not encoded or not cache:set("keys:stale", encoded, ttl + jwks_stale_ttl)
+        if not encoded or not cache:set("keys:stale", encoded, ttl + stale_ttl)
             or not cache:set("keys", encoded, ttl)
-            or not cache:set("keys-fresh-until", ngx.time() + ttl, ttl + jwks_stale_ttl) then
+            or not cache:set("keys-fresh-until", ngx.time() + ttl, ttl + stale_ttl) then
             ngx.log(ngx.ERR, "could not cache session JWKS")
             return nil
         end
@@ -232,17 +269,20 @@ local function verify_mldsa65(signature, kid, token)
     local inflight = ngx.shared.qprotect_verify_inflight
     if not inflight then return nil, "unavailable" end
     local client_key = "inflight:" .. (ngx.var.binary_remote_addr or ngx.var.remote_addr)
-    local count, err = inflight:incr(client_key, 1, 0, 60)
+    local inflight_ttl = number_setting("QPROTECT_SESSION_VERIFY_INFLIGHT_TTL_SECONDS", 60, 1, 3600)
+    local concurrency_limit = number_setting("QPROTECT_SESSION_VERIFY_CONCURRENCY_LIMIT", 2, 1, 10000)
+    local count, err = inflight:incr(client_key, 1, 0, inflight_ttl)
     if not count then
         ngx.log(ngx.ERR, "could not reserve native verifier slot: ", err or "unknown")
         return nil, "unavailable"
     end
-    inflight:expire(client_key, 60)
-    if count > 2 then
+    inflight:expire(client_key, inflight_ttl)
+    if count > concurrency_limit then
         inflight:incr(client_key, -1)
         local logs = ngx.shared.qprotect_auth_failure_logs
         local client_ip = ngx.var.remote_addr or "unknown"
-        if logs and logs:add("verify-concurrency:" .. client_ip, true, 60) then
+        local log_window = number_setting("QPROTECT_SESSION_AUTH_LOG_WINDOW_SECONDS", 60, 1, 86400)
+        if logs and logs:add("verify-concurrency:" .. client_ip, true, log_window) then
             ngx.log(ngx.WARN, "session verifier concurrency limit reached client=", client_ip)
         end
         return nil, "limited"
@@ -250,15 +290,15 @@ local function verify_mldsa65(signature, kid, token)
     ngx.ctx.qprotect_verify_slot = client_key
     ngx.req.set_header("X-QProtect-MLDSA-Public", encoded_public)
     ngx.req.set_header("X-QProtect-MLDSA-Token", token)
+    ngx.var.qprotect_session_algorithm = "ML-DSA-65"
     ngx.var.qprotect_session_decision = "verified"
     return true
 end
 
+local limited = apply_request_rate_limit(ngx.req.get_method(), ngx.var.uri)
+if limited ~= true then return limited end
+
 if public_request() then
-    if ngx.var.uri == "/api/login" and ngx.req.get_method() == "POST" then
-        local limited = rate_limit_login()
-        if limited ~= true then return limited end
-    end
     ngx.var.qprotect_session_decision = "public"
     return
 end
@@ -284,14 +324,74 @@ if not header_json or not payload_json or not signature then return reject("malf
 local header = cjson.decode(header_json)
 local payload = cjson.decode(payload_json)
 local now = ngx.time()
+local issuer = setting("QPROTECT_SESSION_ISSUER", "")
+local audience = setting("QPROTECT_SESSION_AUDIENCE", "")
+if issuer == "" or audience == "" then
+    ngx.log(ngx.ERR, "session issuer or audience is not configured")
+    ngx.status = ngx.HTTP_SERVICE_UNAVAILABLE
+    ngx.say('{"error":"session verification unavailable"}')
+    return ngx.exit(ngx.HTTP_SERVICE_UNAVAILABLE)
+end
+local max_token_age = number_setting("QPROTECT_SESSION_MAX_TOKEN_AGE_SECONDS", 900, 1, 86400)
+local max_token_lifetime = number_setting("QPROTECT_SESSION_MAX_TOKEN_LIFETIME_SECONDS", 900, 1, 86400)
+local clock_skew = number_setting("QPROTECT_SESSION_CLOCK_SKEW_SECONDS", 30, 0, 300)
 if type(header) ~= "table" or header.alg ~= algorithm or header.typ ~= "JWT"
     or type(payload) ~= "table" or type(payload.sub) ~= "string"
     or payload.iss ~= issuer or payload.aud ~= audience
     or type(payload.iat) ~= "number" or type(payload.exp) ~= "number"
-    or payload.iat > now + 30 or payload.iat < now - 900
-    or payload.exp <= now or payload.exp - payload.iat > 900
-    or (payload.nbf ~= nil and (type(payload.nbf) ~= "number" or payload.nbf > now + 30)) then
+    or payload.iat > now + clock_skew or payload.iat < now - max_token_age
+    or payload.exp <= now or payload.exp - payload.iat > max_token_lifetime
+    or (payload.nbf ~= nil and (type(payload.nbf) ~= "number" or payload.nbf > now + clock_skew)) then
     return reject("invalid_claims")
+end
+
+if algorithm == "HS256" then
+    if #signature ~= 32 then return reject("invalid_signature_length") end
+    local expected_kid = setting("QPROTECT_SESSION_HS256_KID", "")
+    if expected_kid == "" or header.kid ~= expected_kid then
+        return reject("invalid_key_id")
+    end
+    if setting("QPROTECT_PKCS11_MODULE", "") == ""
+        or setting("QPROTECT_PKCS11_TOKEN_LABEL", "") == ""
+        or setting("QPROTECT_PKCS11_KEY_LABEL", "") == ""
+        or setting("QPROTECT_PKCS11_PIN_FILE", "") == "" then
+        ngx.log(ngx.ERR, "PKCS#11 session verifier is not configured")
+        ngx.status = ngx.HTTP_SERVICE_UNAVAILABLE
+        ngx.say('{"error":"session verification unavailable"}')
+        return ngx.exit(ngx.HTTP_SERVICE_UNAVAILABLE)
+    end
+    local allowed = enforce_verify_failure_limit()
+    if allowed ~= true then return allowed end
+    local inflight = ngx.shared.qprotect_verify_inflight
+    if not inflight then
+        ngx.log(ngx.ERR, "verification in-flight dictionary is unavailable")
+        ngx.status = ngx.HTTP_SERVICE_UNAVAILABLE
+        return ngx.exit(ngx.HTTP_SERVICE_UNAVAILABLE)
+    end
+    local inflight_ttl = number_setting("QPROTECT_SESSION_VERIFY_INFLIGHT_TTL_SECONDS", 60, 1, 3600)
+    local concurrency_limit = number_setting("QPROTECT_SESSION_VERIFY_CONCURRENCY_LIMIT", 2, 1, 10000)
+    local client_key = "inflight:" .. (ngx.var.binary_remote_addr or ngx.var.remote_addr)
+    local count, err = inflight:incr(client_key, 1, 0, inflight_ttl)
+    if not count then
+        ngx.log(ngx.ERR, "could not reserve HSM verification slot: ", err or "unknown")
+        ngx.status = ngx.HTTP_SERVICE_UNAVAILABLE
+        return ngx.exit(ngx.HTTP_SERVICE_UNAVAILABLE)
+    end
+    inflight:expire(client_key, inflight_ttl)
+    if count > concurrency_limit then
+        inflight:incr(client_key, -1)
+        ngx.header["Retry-After"] = tostring(inflight_ttl)
+        ngx.status = 429
+        ngx.header.content_type = "application/json"
+        ngx.say('{"error":"too many concurrent session verifications"}')
+        return ngx.exit(429)
+    end
+    ngx.ctx.qprotect_verify_slot = client_key
+    ngx.req.set_header("X-QProtect-HS256-Token", token)
+    ngx.var.qprotect_session_algorithm = "HS256"
+    ngx.var.qprotect_session_decision = "verified"
+    ngx.ctx.qprotect_session_subject = payload.sub
+    return
 end
 
 local allowed = enforce_verify_failure_limit()

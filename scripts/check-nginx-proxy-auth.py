@@ -68,11 +68,17 @@ def main() -> int:
         errors.append("native verifier result is not exposed to the failure counter")
     if 'ngx.var.qprotect_mldsa_result ~= "invalid"' not in failure_log:
         errors.append("native verification failures are not counted by client IP")
-    if 'inflight:incr(client_key, 1, 0, 60)' not in lua or 'return nil, "limited"' not in lua:
+    if 'inflight:incr(client_key, 1, 0, inflight_ttl)' not in lua or 'return nil, "limited"' not in lua:
         errors.append("native verifier work must reserve a bounded per-IP slot before dispatch")
+    if 'QPROTECT_SESSION_PUBLIC_ROUTES' not in lua or 'QPROTECT_SESSION_RATE_LIMIT_ROUTES' not in lua:
+        errors.append("application public routes and request rate limits must be deployment-configurable")
+    if 'QPROTECT_SESSION_ISSUER' not in lua or 'QPROTECT_SESSION_AUDIENCE' not in lua:
+        errors.append("session issuer and audience must be deployment-configurable")
+    if any(value in lua for value in ('"/api/login"', '"/api/logout"', '"qprotect-login-app"', '"qprotect-session-proxy"')):
+        errors.append("Lua session policy must not contain LoginApp-specific endpoint or claim values")
     if 'inflight:incr(slot_key, -1)' not in failure_log:
         errors.append("native verifier in-flight reservations are not released")
-    if 'logs:add("auth:" .. client_ip, true, 60)' not in lua:
+    if 'logs:add("auth:" .. client_ip, true, log_window)' not in lua:
         errors.append("Lua authorization failures are not sampled into logs")
     if errors:
         print("\n".join(errors), file=sys.stderr)

@@ -2,13 +2,24 @@
 #include <ngx_core.h>
 #include <ngx_http.h>
 
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include <openssl/core_names.h>
+#include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <openssl/params.h>
+
+#include "include/p11-kit/pkcs11.h"
 
 #define QP_BODY_MAX 16384
 #define QP_PUBLIC_KEY_LEN 1952
 #define QP_SIGNATURE_LEN 3309
+#define QP_HS256_SIGNATURE_LEN 32
+#define QP_TOKEN_MAX 12000
 
 typedef struct {
     ngx_http_request_t *request;
@@ -16,6 +27,7 @@ typedef struct {
     u_char body[QP_BODY_MAX];
     unsigned char public_key[QP_PUBLIC_KEY_LEN + 3];
     unsigned char signature[QP_SIGNATURE_LEN + 3];
+    ngx_uint_t algorithm;
     ngx_uint_t valid;
     ngx_uint_t failed;
     ngx_uint_t done;
@@ -29,12 +41,16 @@ static ngx_table_elt_t *ngx_http_qp_mldsa_find_header(ngx_http_request_t *r,
 static void ngx_http_qp_mldsa_thread(void *data, ngx_log_t *log);
 static void ngx_http_qp_mldsa_thread_done(ngx_event_t *event);
 static ngx_int_t ngx_http_qp_mldsa_verify(ngx_http_qp_mldsa_ctx_t *ctx);
+static ngx_int_t ngx_http_qp_hs256_verify(ngx_http_qp_mldsa_ctx_t *ctx);
+static ngx_int_t ngx_http_qp_pkcs11_verify(const u_char *input, size_t input_len,
+    const unsigned char signature[QP_HS256_SIGNATURE_LEN]);
 static ngx_int_t ngx_http_qp_mldsa_decode(const u_char *src, size_t src_len,
     unsigned char *dst, size_t expected_len);
 static void ngx_http_qp_mldsa_set_result(ngx_http_request_t *r, const char *value);
 
 static ngx_str_t ngx_http_qp_mldsa_pool_name = ngx_string("qprotect_mldsa_verify");
 static ngx_str_t ngx_http_qp_mldsa_decision_name = ngx_string("qprotect_session_decision");
+static ngx_str_t ngx_http_qp_algorithm_name = ngx_string("qprotect_session_algorithm");
 static ngx_str_t ngx_http_qp_mldsa_result_name = ngx_string("qprotect_mldsa_result");
 static ngx_uint_t ngx_http_qp_mldsa_result_index = NGX_CONF_UNSET_UINT;
 
@@ -111,9 +127,10 @@ ngx_http_qp_mldsa_access_handler(ngx_http_request_t *r)
     ngx_http_qp_mldsa_ctx_t *ctx;
     ngx_thread_pool_t *pool;
     ngx_thread_task_t *task;
-    ngx_table_elt_t *public_key, *jws;
+    ngx_table_elt_t *public_key, *jws, *hs_jws, *token_header;
     ngx_http_variable_value_t *decision;
-    ngx_uint_t public_duplicates, jws_duplicates;
+    ngx_http_variable_value_t *algorithm;
+    ngx_uint_t public_duplicates, jws_duplicates, hs_jws_duplicates;
     size_t len;
 
     /* JWKS is fetched only through an internal NGINX subrequest. The Lua
@@ -141,6 +158,8 @@ ngx_http_qp_mldsa_access_handler(ngx_http_request_t *r)
         sizeof("X-QProtect-MLDSA-Public") - 1, &public_duplicates);
     jws = ngx_http_qp_mldsa_find_header(r, "X-QProtect-MLDSA-Token",
         sizeof("X-QProtect-MLDSA-Token") - 1, &jws_duplicates);
+    hs_jws = ngx_http_qp_mldsa_find_header(r, "X-QProtect-HS256-Token",
+        sizeof("X-QProtect-HS256-Token") - 1, &hs_jws_duplicates);
     decision = ngx_http_get_variable(r, &ngx_http_qp_mldsa_decision_name,
         ngx_hash_key_lc(ngx_http_qp_mldsa_decision_name.data,
             ngx_http_qp_mldsa_decision_name.len));
@@ -150,30 +169,51 @@ ngx_http_qp_mldsa_access_handler(ngx_http_request_t *r)
     if (decision == NULL || decision->not_found) return NGX_HTTP_UNAUTHORIZED;
     if (decision->len == sizeof("public") - 1
         && ngx_strncmp(decision->data, "public", sizeof("public") - 1) == 0) {
-        return (public_key == NULL && jws == NULL)
+        return (public_key == NULL && jws == NULL && hs_jws == NULL)
             ? NGX_DECLINED : NGX_HTTP_UNAUTHORIZED;
     }
     if (decision->len != sizeof("verified") - 1
         || ngx_strncmp(decision->data, "verified", sizeof("verified") - 1) != 0) {
         return NGX_HTTP_UNAUTHORIZED;
     }
-    if (public_key == NULL || jws == NULL || public_duplicates || jws_duplicates) {
-        return NGX_HTTP_UNAUTHORIZED;
-    }
-    if (public_key->value.len == 0 || jws->value.len == 0
-        || jws->value.len > 10000
-        || public_key->value.len + jws->value.len + 1 > QP_BODY_MAX) {
+    algorithm = ngx_http_get_variable(r, &ngx_http_qp_algorithm_name,
+        ngx_hash_key_lc(ngx_http_qp_algorithm_name.data, ngx_http_qp_algorithm_name.len));
+    if (algorithm == NULL || algorithm->not_found) {
         return NGX_HTTP_UNAUTHORIZED;
     }
 
     ctx = ngx_pcalloc(r->pool, sizeof(ngx_http_qp_mldsa_ctx_t));
     if (ctx == NULL) return NGX_HTTP_INTERNAL_SERVER_ERROR;
     ctx->request = r;
-    len = public_key->value.len;
-    ngx_memcpy(ctx->body, public_key->value.data, len);
-    ctx->body[len++] = '\n';
-    ngx_memcpy(ctx->body + len, jws->value.data, jws->value.len);
-    ctx->body_len = len + jws->value.len;
+    if (algorithm->len == sizeof("ML-DSA-65") - 1
+        && ngx_strncmp(algorithm->data, "ML-DSA-65", sizeof("ML-DSA-65") - 1) == 0) {
+        token_header = jws;
+        if (public_key == NULL || public_duplicates || hs_jws != NULL
+            || token_header == NULL || jws_duplicates || public_key->value.len == 0
+            || token_header->value.len == 0 || token_header->value.len > QP_TOKEN_MAX
+            || public_key->value.len + token_header->value.len + 1 > QP_BODY_MAX) {
+            return NGX_HTTP_UNAUTHORIZED;
+        }
+        len = public_key->value.len;
+        ngx_memcpy(ctx->body, public_key->value.data, len);
+        ctx->body[len++] = '\n';
+        ngx_memcpy(ctx->body + len, token_header->value.data, token_header->value.len);
+        ctx->body_len = len + token_header->value.len;
+        ctx->algorithm = 1;
+    } else if (algorithm->len == sizeof("HS256") - 1
+        && ngx_strncmp(algorithm->data, "HS256", sizeof("HS256") - 1) == 0) {
+        token_header = hs_jws;
+        if (public_key != NULL || jws != NULL || token_header == NULL
+            || hs_jws_duplicates || token_header->value.len == 0
+            || token_header->value.len > sizeof(ctx->body)) {
+            return NGX_HTTP_UNAUTHORIZED;
+        }
+        ngx_memcpy(ctx->body, token_header->value.data, token_header->value.len);
+        ctx->body_len = token_header->value.len;
+        ctx->algorithm = 2;
+    } else {
+        return NGX_HTTP_UNAUTHORIZED;
+    }
     ngx_http_set_ctx(r, ctx, ngx_http_qprotect_mldsa_module);
 
     pool = ngx_thread_pool_get((ngx_cycle_t *) ngx_cycle,
@@ -246,11 +286,196 @@ ngx_http_qp_mldsa_thread(void *data, ngx_log_t *log)
     ngx_http_qp_mldsa_ctx_t *ctx;
 
     ctx = *(ngx_http_qp_mldsa_ctx_t **) data;
-    if (ngx_http_qp_mldsa_verify(ctx) != NGX_OK) {
+    if ((ctx->algorithm == 1 && ngx_http_qp_mldsa_verify(ctx) != NGX_OK)
+        || (ctx->algorithm == 2 && ngx_http_qp_hs256_verify(ctx) != NGX_OK)) {
         ctx->failed = 1;
-        ngx_log_error(NGX_LOG_ERR, log, 0, "ML-DSA session verifier backend failed");
+        ngx_log_error(NGX_LOG_ERR, log, 0, "session verifier backend failed");
     }
     (void) log;
+}
+
+static ngx_int_t
+ngx_http_qp_hs256_verify(ngx_http_qp_mldsa_ctx_t *ctx)
+{
+    u_char *first, *second, *third;
+    size_t token_len, signing_len, signature_len;
+    unsigned char signature[QP_HS256_SIGNATURE_LEN];
+
+    token_len = ctx->body_len;
+    first = ctx->body;
+    second = ngx_strlchr(first, first + token_len, '.');
+    if (second == NULL) return NGX_ERROR;
+    third = ngx_strlchr(second + 1, first + token_len, '.');
+    if (third == NULL || ngx_strlchr(third + 1, first + token_len, '.') != NULL) {
+        return NGX_ERROR;
+    }
+    signing_len = (size_t) (third - first);
+    signature_len = (size_t) (first + token_len - third - 1);
+    if (signing_len == 0 || signature_len == 0
+        || ngx_http_qp_mldsa_decode(third + 1, signature_len,
+            signature, QP_HS256_SIGNATURE_LEN) != NGX_OK) {
+        return NGX_ERROR;
+    }
+    {
+        ngx_int_t verified = ngx_http_qp_pkcs11_verify(first, signing_len, signature);
+        if (verified == NGX_ERROR) return NGX_ERROR;
+        ctx->valid = (verified == NGX_OK);
+    }
+    return NGX_OK;
+}
+
+static pthread_once_t ngx_http_qp_pkcs11_once = PTHREAD_ONCE_INIT;
+static void *ngx_http_qp_pkcs11_handle;
+static CK_FUNCTION_LIST_PTR ngx_http_qp_pkcs11;
+static CK_RV ngx_http_qp_pkcs11_init_rv = CKR_GENERAL_ERROR;
+
+static void
+ngx_http_qp_pkcs11_initialize(void)
+{
+    const char *module_path;
+    CK_C_GetFunctionList get_function_list;
+
+    module_path = getenv("QPROTECT_PKCS11_MODULE");
+    if (module_path == NULL || module_path[0] != '/') return;
+    ngx_http_qp_pkcs11_handle = dlopen(module_path, RTLD_NOW | RTLD_LOCAL);
+    if (ngx_http_qp_pkcs11_handle == NULL) return;
+    get_function_list = (CK_C_GetFunctionList) dlsym(ngx_http_qp_pkcs11_handle,
+        "C_GetFunctionList");
+    if (get_function_list == NULL || get_function_list(&ngx_http_qp_pkcs11) != CKR_OK
+        || ngx_http_qp_pkcs11 == NULL) return;
+    {
+        CK_C_INITIALIZE_ARGS initialize_args;
+        ngx_memzero(&initialize_args, sizeof(initialize_args));
+        initialize_args.flags = CKF_OS_LOCKING_OK;
+        ngx_http_qp_pkcs11_init_rv = ngx_http_qp_pkcs11->C_Initialize(&initialize_args);
+    }
+    if (ngx_http_qp_pkcs11_init_rv == CKR_CRYPTOKI_ALREADY_INITIALIZED) {
+        ngx_http_qp_pkcs11_init_rv = CKR_OK;
+    }
+}
+
+static ngx_int_t
+ngx_http_qp_pkcs11_read_pin(char *pin, size_t capacity, size_t *pin_len)
+{
+    const char *path;
+    struct stat st;
+    ssize_t count;
+    int fd;
+
+    path = getenv("QPROTECT_PKCS11_PIN_FILE");
+    if (path == NULL || path[0] != '/') return NGX_ERROR;
+    fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) return NGX_ERROR;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0
+        || (size_t) st.st_size >= capacity || (st.st_mode & 0037) != 0) {
+        close(fd);
+        return NGX_ERROR;
+    }
+    count = read(fd, pin, capacity - 1);
+    close(fd);
+    if (count <= 0 || (size_t) count >= capacity) return NGX_ERROR;
+    while (count > 0 && (pin[count - 1] == '\n' || pin[count - 1] == '\r')) count--;
+    if (count <= 0) return NGX_ERROR;
+    pin[count] = '\0';
+    *pin_len = (size_t) count;
+    return NGX_OK;
+}
+
+static ngx_int_t
+ngx_http_qp_pkcs11_verify(const u_char *input, size_t input_len,
+    const unsigned char signature[QP_HS256_SIGNATURE_LEN])
+{
+    const char *token_label, *key_label;
+    CK_SLOT_ID_PTR slots = NULL, matching_slots = NULL;
+    CK_ULONG slot_count = 0, matching_count = 0, object_count = 0;
+    CK_SESSION_HANDLE session = CK_INVALID_HANDLE;
+    CK_OBJECT_HANDLE key = CK_INVALID_HANDLE, objects[2];
+    CK_OBJECT_CLASS object_class = CKO_SECRET_KEY;
+    CK_ATTRIBUTE search[2];
+    CK_ATTRIBUTE key_length_attribute;
+    CK_ULONG key_length = 0;
+    CK_MECHANISM mechanism = { CKM_SHA256_HMAC, NULL_PTR, 0 };
+    CK_TOKEN_INFO token_info;
+    char pin[4096];
+    size_t pin_len = 0;
+    CK_RV rv;
+    ngx_int_t result = NGX_ERROR;
+    CK_ULONG i;
+
+    if (pthread_once(&ngx_http_qp_pkcs11_once, ngx_http_qp_pkcs11_initialize) != 0
+        || ngx_http_qp_pkcs11 == NULL || ngx_http_qp_pkcs11_init_rv != CKR_OK) {
+        return NGX_ERROR;
+    }
+    token_label = getenv("QPROTECT_PKCS11_TOKEN_LABEL");
+    key_label = getenv("QPROTECT_PKCS11_KEY_LABEL");
+    if (token_label == NULL || token_label[0] == '\0' || ngx_strlen((u_char *) token_label) > 32
+        || key_label == NULL || key_label[0] == '\0' || ngx_strlen((u_char *) key_label) > 128
+        || ngx_http_qp_pkcs11_read_pin(pin, sizeof(pin), &pin_len) != NGX_OK) {
+        OPENSSL_cleanse(pin, sizeof(pin));
+        return NGX_ERROR;
+    }
+    rv = ngx_http_qp_pkcs11->C_GetSlotList(CK_TRUE, NULL_PTR, &slot_count);
+    if (rv != CKR_OK || slot_count == 0 || slot_count > 4096) goto done;
+    slots = calloc(slot_count, sizeof(*slots));
+    if (slots == NULL) goto done;
+    rv = ngx_http_qp_pkcs11->C_GetSlotList(CK_TRUE, slots, &slot_count);
+    if (rv != CKR_OK) goto done;
+    for (i = 0; i < slot_count; i++) {
+        size_t label_len;
+        rv = ngx_http_qp_pkcs11->C_GetTokenInfo(slots[i], &token_info);
+        if (rv != CKR_OK) continue;
+        label_len = sizeof(token_info.label);
+        while (label_len > 0 && token_info.label[label_len - 1] == ' ') label_len--;
+        if (label_len == ngx_strlen((u_char *) token_label)
+            && ngx_memcmp(token_info.label, token_label, label_len) == 0) {
+            {
+                CK_SLOT_ID_PTR grown = realloc(matching_slots,
+                    (matching_count + 1) * sizeof(*matching_slots));
+                if (grown == NULL) goto done;
+                matching_slots = grown;
+            }
+            matching_slots[matching_count++] = slots[i];
+        }
+    }
+    if (matching_count != 1) goto done;
+    rv = ngx_http_qp_pkcs11->C_OpenSession(matching_slots[0], CKF_SERIAL_SESSION,
+        NULL_PTR, NULL_PTR, &session);
+    if (rv != CKR_OK) goto done;
+    rv = ngx_http_qp_pkcs11->C_Login(session, CKU_USER, (CK_UTF8CHAR_PTR) pin, (CK_ULONG) pin_len);
+    if (rv != CKR_OK && rv != CKR_USER_ALREADY_LOGGED_IN) goto done;
+    search[0].type = CKA_CLASS;
+    search[0].pValue = &object_class;
+    search[0].ulValueLen = sizeof(object_class);
+    search[1].type = CKA_LABEL;
+    search[1].pValue = (void *) key_label;
+    search[1].ulValueLen = (CK_ULONG) ngx_strlen((u_char *) key_label);
+    rv = ngx_http_qp_pkcs11->C_FindObjectsInit(session, search, 2);
+    if (rv != CKR_OK) goto done;
+    rv = ngx_http_qp_pkcs11->C_FindObjects(session, objects, 2, &object_count);
+    (void) ngx_http_qp_pkcs11->C_FindObjectsFinal(session);
+    if (rv != CKR_OK || object_count != 1) goto done;
+    key = objects[0];
+    key_length_attribute.type = CKA_VALUE_LEN;
+    key_length_attribute.pValue = &key_length;
+    key_length_attribute.ulValueLen = sizeof(key_length);
+    rv = ngx_http_qp_pkcs11->C_GetAttributeValue(session, key, &key_length_attribute, 1);
+    if (rv != CKR_OK || key_length < 32) goto done;
+    rv = ngx_http_qp_pkcs11->C_VerifyInit(session, &mechanism, key);
+    if (rv != CKR_OK) goto done;
+    rv = ngx_http_qp_pkcs11->C_Verify(session, (CK_BYTE_PTR) input, (CK_ULONG) input_len,
+        (CK_BYTE_PTR) signature, QP_HS256_SIGNATURE_LEN);
+    if (rv == CKR_OK) {
+        result = NGX_OK;
+    } else if (rv == CKR_SIGNATURE_INVALID || rv == CKR_SIGNATURE_LEN_RANGE) {
+        result = NGX_DECLINED;
+    }
+
+done:
+    if (session != CK_INVALID_HANDLE) (void) ngx_http_qp_pkcs11->C_CloseSession(session);
+    if (slots != NULL) free(slots);
+    if (matching_slots != NULL) free(matching_slots);
+    OPENSSL_cleanse(pin, sizeof(pin));
+    return result;
 }
 
 static void

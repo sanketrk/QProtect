@@ -1,0 +1,7 @@
+# Copy and edit this file for the selected PKCS#11 vendor module.
+# The library path must match the read-only module directory mounted by
+# docker-compose.pkcs11-hs256.yml. Keep vendor-specific configuration outside
+# the repository when it contains deployment details.
+name = QProtectHmac
+library = /opt/qprotect/pkcs11/libvendor-pkcs11.so
+slotListIndex = 0

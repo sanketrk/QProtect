@@ -12,6 +12,8 @@
 
 <p align="center"><img src="docs/assets/qprotect-edge-hero.svg" alt="QProtect protects traffic between clients and existing applications, with hybrid key exchange, server identity and session verification" width="100%"></p>
 
+<p align="center"><strong>CONFIGURABLE SESSION SIGNATURES</strong><br>Choose asymmetric ML-DSA-65 or symmetric HS256 with PKCS#11 for HSM-backed keys.</p>
+
 <table>
 <tr>
 <td align="center"><img src="docs/assets/icon-connection.svg" width="36" height="36" alt=""><br><strong>Protect the connection</strong><br>Evaluate TLS 1.3 with hybrid post-quantum key exchange</td>
@@ -24,22 +26,38 @@
 
 QProtect is for platform, infrastructure, and security teams evaluating post-quantum TLS in front of applications they already run. It gives application teams a way to explore the connection changes without rewriting the application.
 
+## Session signatures: choose the trust model
+
+**QProtect can verify either asymmetric ML-DSA-65 signatures or symmetric
+HS256 signatures.** Choose one by setting `QPROTECT_SESSION_ALGORITHM` to the
+same value in LoginApp and QProtect. The default is `ML-DSA-65`.
+
+| Mode | Signing and verification | Key material |
+|:--|:--|:--|
+| `ML-DSA-65` · asymmetric | LoginApp signs; QProtect verifies in its native worker pool | LoginApp publishes the public key through JWKS |
+| `HS256` · symmetric | LoginApp signs and QProtect verifies through PKCS#11 | Both use the same HSM-resident secret; no JWKS key is published |
+
+Routes that require authentication use the selected session cookie; routes
+configured as public do not need one. See the [cookie contract and session
+policy](docs/DEPLOYMENT.md#session-cookie-contract) and the
+[HS256/PKCS#11 setup](login-app/README.md#optional-hs256-with-pkcs11).
+
 ## Architecture
 
 ```mermaid
 flowchart LR
     C[Client] -->|TLS 1.3 request| E[TLS and request routing]
-    E -->|session token| V[ML-DSA verifier workers]
+    E -->|session token| V[ML-DSA or HSM verifier workers]
     V -->|verification result| E
     E -->|accepted request| A[Existing application]
     I[Session issuer JWKS] -. public signing keys .-> E
 ```
 
 QProtect sits in front of an application and negotiates the configured TLS
-policy. It checks the signed session token with public keys fetched from the
-session issuer's JWKS endpoint before forwarding the request. In the
-reference setup the issuer is the LoginApp; the expected issuer and audience
-values are currently fixed in the Lua verifier rather than configurable.
+policy. It verifies the configured session token before forwarding requests
+to protected routes. Routes, public endpoints, rate limits,
+token claim expectations, JWKS caching, and verifier capacity are deployment
+settings. QProtect does not assume application-specific login or logout paths.
 
 NGINX handles network I/O with its event-driven worker model. **ML-DSA
 session signature checks run on a dedicated, bounded worker pool**, so an
@@ -154,7 +172,7 @@ See the [dashboard deployment instructions](qprotect-dashboard/README.md).
 <details>
 <summary><strong>Run the LoginApp demo</strong></summary>
 
-The Spring Boot LoginApp demonstrates request forwarding and cookie handling through QProtect. After login it issues a short-lived ML-DSA-65 JWS in `HttpOnly`, `Secure`, `SameSite=Strict` cookies split into 3,000-character chunks. QProtect requires a valid session for application routes, checks the token issuer and audience, and verifies its signature and expiry before forwarding. Application requests without a valid cookie receive `401` (or redirect to sign-in for HTML navigation); only the sign-in page and script, `POST /api/login`, and `POST /api/logout` are available without a session. QProtect's local health and readiness probes remain available to platform checks. The workspace includes a **Log out** button that clears the current chunked and legacy cookie names and redirects to sign-in. Sessions are stateless bearer tokens: a copied token remains valid until its 15-minute expiry, because shared revocation state is not configured. Unknown key IDs are rejected without a JWKS network refresh; key rotation can take up to the configured JWKS cache TTL to become visible. LoginApp signs with the JDK's ML-DSA implementation and publishes its public keys at `/.well-known/jwks.json`; QProtect fetches and caches the JWKS over certificate-validated TLS and verifies in its native OpenResty module on the NGINX thread pool. No signer or verifier service is required. See the [LoginApp session configuration](login-app/README.md).
+The Spring Boot LoginApp demonstrates request forwarding and cookie handling through QProtect. After login it issues a short-lived ML-DSA-65 JWS in `HttpOnly`, `Secure`, `SameSite=Strict` cookies split into 3,000-character chunks. QProtect's demo deployment config makes the sign-in page, `POST /api/login`, and `POST /api/logout` public and applies the issuer, audience, token lifetime, rate-limit, and JWKS settings. Those paths and values are example deployment policy, not LoginApp logic in the proxy. The workspace includes a **Log out** button that clears the chunked and legacy cookie names and redirects to sign-in. Sessions are stateless bearer tokens: a copied token remains valid until its configured expiry, because shared revocation state is not configured. Unknown key IDs are rejected without a JWKS network refresh; key rotation can take up to the configured JWKS cache TTL to become visible. LoginApp signs with the JDK's ML-DSA implementation and publishes its public keys as JWKS; QProtect fetches and caches them over certificate-validated TLS and verifies in its native OpenResty module on the NGINX thread pool. No signer or verifier service is required. See the [LoginApp session configuration](login-app/README.md) and [deployment settings](docs/DEPLOYMENT.md#qprotect-session-policy).
 
 Login credentials are supplied through environment variables; the repository
 does not include a usable demo account. The complete local proxy setup is in
