@@ -12,7 +12,7 @@
 
 <p align="center"><img src="docs/assets/qprotect-edge-hero.svg" alt="QProtect protects traffic between clients and existing applications, with hybrid key exchange, server identity and session verification" width="100%"></p>
 
-<p align="center"><strong>CONFIGURABLE SESSION SIGNATURES</strong><br>Choose asymmetric ML-DSA-65 or symmetric HS256 with PKCS#11 for HSM-backed keys.</p>
+<p align="center"><strong>CONFIGURABLE SESSION SIGNATURES</strong><br>Choose public-key ML-DSA-65 or shared-secret HS256. HS256 can keep its secret in a hardware security module (HSM).</p>
 
 <table>
 <tr>
@@ -28,19 +28,20 @@ QProtect is for platform, infrastructure, and security teams evaluating post-qua
 
 ## Session signatures: choose the trust model
 
-**QProtect can verify either asymmetric ML-DSA-65 signatures or symmetric
-HS256 signatures.** Choose one by setting `QPROTECT_SESSION_ALGORITHM` to the
-same value in LoginApp and QProtect. The default is `ML-DSA-65`.
+**QProtect can verify either public-key ML-DSA-65 signatures or shared-secret
+HS256 signatures.** Choose the same mode in the application that issues the
+cookie and in QProtect using `QPROTECT_SESSION_ALGORITHM`. The default is
+`ML-DSA-65`.
 
 | Mode | Signing and verification | Key material |
 |:--|:--|:--|
-| `ML-DSA-65` · asymmetric | LoginApp signs; QProtect verifies in its native worker pool | LoginApp publishes the public key through JWKS |
-| `HS256` · symmetric | LoginApp signs and QProtect verifies through PKCS#11 | Both use the same HSM-resident secret; no JWKS key is published |
+| `ML-DSA-65` · public-key | LoginApp signs; QProtect verifies in its native worker pool | LoginApp publishes its public key; QProtect does not need the private key |
+| `HS256` · shared-secret | LoginApp signs and QProtect verifies using the same secret | The secret can be held in an HSM; no public key is published |
 
 Routes that require authentication use the selected session cookie; routes
 configured as public do not need one. See the [cookie contract and session
 policy](docs/DEPLOYMENT.md#session-cookie-contract) and the
-[HS256/PKCS#11 setup](login-app/README.md#optional-hs256-with-pkcs11).
+[HS256 HSM setup](login-app/README.md#optional-hs256-with-pkcs11).
 
 ## Architecture
 
