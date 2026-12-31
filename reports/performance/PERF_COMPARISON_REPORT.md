@@ -12,6 +12,11 @@ The latest valid-cookie verifier-path run measured a pooled **p55 of 4.039 ms** 
 
 An earlier full `/api/session` test measured 1,940.09 requests/s and p95 8.246 ms. That route also makes LoginApp verify the cookie, so it performs two signature verifications. These current measurements are kept separate from the historical OpenSSL-versus-Go comparison below because their paths and load generators differ.
 
+For isolated latency of the native worker-side ML-DSA operations, see the
+[31 December 2026 worker benchmark](PERF_NATIVE_MLDSA65_WORKER_2026-12-31.md).
+It is a four-thread C harness mirroring the module's decode/import/verify/free
+work; it excludes NGINX scheduling, Lua/JWKS handling, and network latency.
+
 ## Current OpenSSL verifier measurements
 
 The current verifier run used `/api/workload`, which does not verify the session in LoginApp. QProtect received a valid two-chunk ML-DSA-65 cookie and verified it before forwarding. The valid-cookie comparison used a same-size unrecognized cookie as the control. Both paths used the same proxy, backend, endpoint, 10 workers, persistent HTTP/1.1 connections, and three 30-second trials after a 30-second warm-up.
