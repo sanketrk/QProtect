@@ -83,14 +83,16 @@ verification result. TLS handshake cryptography and lightweight token
 parsing still use NGINX worker CPU. In the measured workload, this remaining
 worker-side work was not a significant performance limitation.
 
-In a fresh warmed local run, the verified request path handled **8,722 requests
-per second** at **3.201 ms p95** and **5.131 ms p99**, with no errors. This used
-10 persistent connections and a valid two-chunk ML-DSA-65 cookie. A separate
-four-thread C harness mirroring the native worker measured **119.7 µs p95** and
-**272.4 µs p99** for key/signature decoding, key import, OpenSSL setup, and
-verification; it excludes NGINX queue wait and HTTP/TLS. These local measurements
-are not a production capacity guarantee. Async TLS would be worth evaluating if
-profiling shows handshake crypto saturating NGINX workers. See the
+In an isolated four-thread C harness mirroring the native ML-DSA-65 worker, the
+combined decode, key import, OpenSSL setup, and verification measured **112.460
+µs mean**, **119.684 µs p95**, and **272.411 µs p99**. This excludes NGINX queue
+wait and HTTP/TLS.
+
+In a separate warmed request-path run, QProtect handled **8,722 requests per
+second** at **3.201 ms p95** and **5.131 ms p99**, with no errors. This used 10
+persistent connections and a valid two-chunk ML-DSA-65 cookie. These local
+measurements are not a production capacity guarantee. Async TLS would be worth
+evaluating if profiling shows handshake crypto saturating NGINX workers. See the
 [end-to-end methodology and results](reports/performance/PERF_COMPARISON_REPORT.md),
 [isolated worker results](reports/performance/PERF_NATIVE_MLDSA65_WORKER_2026-12-31.md),
 and [isolated EVP results](reports/performance/PERF_OPENSSL_MLDSA65_CRYPTO_ONLY_2026-12-24.md).
