@@ -1,25 +1,49 @@
 # Perf Comparison Report
 
 **Status:** Historical verifier comparison plus current local ML-DSA-65 measurements; not deployed
-**Date:** 24 December 2026
+**Updated:** 31 December 2026
 **Algorithm:** ML-DSA-65
 
 ## Summary
 
 These measurements cover the ML-DSA-65 session JWS path only. Its native NGINX module verifies ML-DSA signatures with OpenSSL on the NGINX thread pool. An optional HS256/PKCS#11 path was added separately; this report contains no HSM measurements. The separate Go signer/verifier services remain removed.
 
-The latest valid-cookie verifier-path run measured a pooled **p55 of 4.039 ms** and **p99 of 9.724 ms** across 210,916 requests. The three trials averaged 2,343.25 requests/s with zero errors. On `/api/workload`, a same-size ignored-cookie control averaged 2,748.04 requests/s and p95 5.966 ms; the valid-cookie path averaged 2,307.81 requests/s and p95 7.020 ms. The valid-cookie path includes cookie parsing, cached-key lookup, native OpenSSL verification, and header handoff, not just the cryptographic operation.
+The latest local request-path run, on 31 December, averaged **8,722.41 requests/s**, **3.201 ms p95**, and **5.131 ms p99** across three 30-second trials, with zero errors. QProtect verified a valid two-chunk ML-DSA-65 cookie on `/api/workload`; the complete methodology and trial results follow below. The previous 24 December run used a different load generator and setup and is retained separately for historical context.
 
-An earlier full `/api/session` test measured 1,940.09 requests/s and p95 8.246 ms. That route also makes LoginApp verify the cookie, so it performs two signature verifications. These current measurements are kept separate from the historical OpenSSL-versus-Go comparison below because their paths and load generators differ.
+An earlier full `/api/session` test measured 1,940.09 requests/s and p95 8.246 ms. That route also makes LoginApp verify the cookie, so it performs two signature verifications. These measurements are not directly comparable with the fresh run or the historical OpenSSL-versus-Go test because their paths and load generators differ.
 
 For isolated latency of the native worker-side ML-DSA operations, see the
 [31 December 2026 worker benchmark](PERF_NATIVE_MLDSA65_WORKER_2026-12-31.md).
 It is a four-thread C harness mirroring the module's decode/import/verify/free
 work; it excludes NGINX scheduling, Lua/JWKS handling, and network latency.
 
-## Current OpenSSL verifier measurements
+## Fresh local request-path run — 31 December 2026
 
-The current verifier run used `/api/workload`, which does not verify the session in LoginApp. QProtect received a valid two-chunk ML-DSA-65 cookie and verified it before forwarding. The valid-cookie comparison used a same-size unrecognized cookie as the control. Both paths used the same proxy, backend, endpoint, 10 workers, persistent HTTP/1.1 connections, and three 30-second trials after a 30-second warm-up.
+This run exercised QProtect's native module with a valid two-chunk ML-DSA-65
+cookie on `/api/workload`. The LoginApp workload endpoint did not perform a
+second session verification. The test used TLS 1.3 with `X25519MLKEM768`, a
+Node.js 3.6.4 load generator, 10 concurrent persistent HTTP/1.1 connections, a
+30-second warm-up, and three 30-second measured trials. Latencies are measured
+client-side through completion of the upstream response; errors count any
+response other than HTTP 200 or a connection failure.
+
+| Trial | Requests | Req/s | p50 | p95 | p99 | Errors |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 266,250 | 8,875.00 | 0.846 ms | 3.144 ms | 5.034 ms | 0 |
+| 2 | 261,487 | 8,716.23 | 0.857 ms | 3.219 ms | 5.144 ms | 0 |
+| 3 | 257,280 | 8,576.00 | 0.867 ms | 3.239 ms | 5.215 ms | 0 |
+| **Mean** | **785,017** | **8,722.41** | **0.857 ms** | **3.201 ms** | **5.131 ms** | **0** |
+
+This is a full request-path measurement: it includes TLS connection reuse,
+Lua cookie/JWS and cached-JWKS handling, native verification, and upstream
+processing. It is not directly comparable to the 24 December Go-generator
+measurements below, which used a different load generator and setup. The
+isolated worker measurement above separates the native verification work from
+request-path latency.
+
+## Earlier OpenSSL request-path comparison — 24 December 2026
+
+That 24 December verifier run used `/api/workload`, which does not verify the session in LoginApp. QProtect received a valid two-chunk ML-DSA-65 cookie and verified it before forwarding. The valid-cookie comparison used a same-size unrecognized cookie as the control. Both paths used the same proxy, backend, endpoint, 10 workers, persistent HTTP/1.1 connections, and three 30-second trials after a 30-second warm-up.
 
 | Path | Mean req/s | Mean p50 | Mean p95 | Pooled p55 | Pooled p99 | Errors |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
