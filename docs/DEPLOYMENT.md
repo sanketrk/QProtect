@@ -151,6 +151,34 @@ These settings define application route and claim policy and select the
 session JWS algorithm. They do not add application-specific endpoints to the
 proxy.
 
+### Emergency per-route kill switch
+
+Operators can disable or re-enable an application path at runtime, with no
+NGINX reload or restart. Use an exact path or a subtree ending in `/*`. The
+control API listens only on `127.0.0.1:8085`
+inside each QProtect container and is not exposed through the public Service.
+Use container or pod exec access to call it. A disabled route returns `503`
+before session checks or upstream forwarding, including when the route is
+otherwise public. Use method `*` to disable that path for every method. Query
+strings are not part of the route match. For example, `/api/v1/risky/*` covers
+that route and all paths below it; `/*` disables every application path.
+
+Disable a path for every method:
+
+```sh
+docker compose exec -T qprotect curl -fsS -X POST \
+  http://127.0.0.1:8085/_qprotect/admin/routes/disable \
+  -H 'Content-Type: application/json' \
+  -d '{"method":"*","path":"/api/v1/risky/*"}'
+```
+
+Use `"method":"POST"` to disable only that method. List disabled routes with
+`GET /_qprotect/admin/routes`; re-enable a route by posting the same method and
+path to `/_qprotect/admin/routes/enable`. In OpenShift, run the same curl
+commands with `oc exec` into the QProtect pod. Each replica has its own
+in-memory switch state, so apply the action to every replica. State clears
+when a QProtect process restarts.
+
 ### Session cookie contract
 
 An application only needs to issue this cookie for routes that QProtect is

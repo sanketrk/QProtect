@@ -43,6 +43,17 @@ configured as public do not need one. See the [cookie contract and session
 policy](docs/DEPLOYMENT.md#session-cookie-contract) and the
 [HS256 HSM setup](login-app/README.md#optional-hs256-with-pkcs11).
 
+## Runtime route kill switch
+
+**Disable a vulnerable route immediately, without restarting QProtect.**
+Operators can block an exact path or an entire path subtree, for one HTTP
+method or all methods. QProtect rejects the request before authentication and
+before it reaches the application. The control API is available only from
+inside the proxy container or pod; use container or pod exec access to change
+the setting. See the [kill-switch commands and behavior](docs/DEPLOYMENT.md#emergency-per-route-kill-switch).
+The current switch state is in memory per proxy process, so it clears on
+restart and must be applied to each replica.
+
 ## Architecture
 
 ```mermaid
@@ -58,7 +69,9 @@ QProtect sits in front of an application and negotiates the configured TLS
 policy. It verifies the configured session token before forwarding requests
 to protected routes. Routes, public endpoints, rate limits,
 token claim expectations, JWKS caching, and verifier capacity are deployment
-settings. QProtect does not assume application-specific login or logout paths.
+settings. Operators can also disable a route or route subtree at runtime
+through a loopback-only control endpoint; no proxy restart is required.
+QProtect does not assume application-specific login or logout paths.
 
 NGINX handles network I/O with its event-driven worker model. **ML-DSA
 session signature checks run on a dedicated, bounded worker pool**, so an

@@ -44,6 +44,53 @@ local function public_request()
     return route_configured("QPROTECT_SESSION_PUBLIC_ROUTES", method, uri)
 end
 
+local function enforce_route_kill_switch()
+    -- JWKS is an internal subrequest made by QProtect itself, not an
+    -- application route an operator can disable.
+    if ngx.var.uri == "/_qprotect_jwks" then return true end
+
+    local switches = ngx.shared.qprotect_route_killswitch
+    if not switches then
+        ngx.log(ngx.ERR, "route kill-switch dictionary is unavailable")
+        ngx.status = ngx.HTTP_SERVICE_UNAVAILABLE
+        ngx.header.content_type = "application/json"
+        ngx.say('{"error":"route control unavailable"}')
+        return ngx.exit(ngx.HTTP_SERVICE_UNAVAILABLE)
+    end
+
+    local path = ngx.var.uri or "/"
+    local method = ngx.req.get_method()
+    local candidates = { path }
+    local base = path:gsub("/+$", "")
+    if base == "" then base = "/" end
+    if base == "/" then
+        candidates[#candidates + 1] = "/*"
+    else
+        candidates[#candidates + 1] = base .. "/*"
+        candidates[#candidates + 1] = "/*"
+    end
+    local position = 2
+    while true do
+        local slash = base:find("/", position, true)
+        if not slash then break end
+        local prefix = base:sub(1, slash - 1)
+        if prefix ~= "" then candidates[#candidates + 1] = prefix .. "/*" end
+        position = slash + 1
+    end
+
+    for _, candidate in ipairs(candidates) do
+        if switches:get("route:" .. ngx.md5(method .. " " .. candidate))
+            or switches:get("route:" .. ngx.md5("* " .. candidate)) then
+            ngx.log(ngx.WARN, "route kill-switch active method=", method, " path=", path)
+            ngx.status = ngx.HTTP_SERVICE_UNAVAILABLE
+            ngx.header.content_type = "application/json"
+            ngx.say('{"error":"route temporarily disabled"}')
+            return ngx.exit(ngx.HTTP_SERVICE_UNAVAILABLE)
+        end
+    end
+    return true
+end
+
 -- Client-supplied copies of these internal headers must never reach the
 -- native verifier or the upstream service.
 ngx.req.clear_header("X-QProtect-MLDSA-Public")
@@ -294,6 +341,8 @@ local function verify_mldsa65(signature, kid, token)
     ngx.var.qprotect_session_decision = "verified"
     return true
 end
+
+if enforce_route_kill_switch() ~= true then return end
 
 local limited = apply_request_rate_limit(ngx.req.get_method(), ngx.var.uri)
 if limited ~= true then return limited end
