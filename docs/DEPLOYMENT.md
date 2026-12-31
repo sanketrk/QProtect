@@ -153,15 +153,55 @@ proxy.
 
 ### Emergency per-route kill switch
 
-Operators can disable or re-enable an application path at runtime, with no
-NGINX reload or restart. Use an exact path or a subtree ending in `/*`. The
-control API listens only on `127.0.0.1:8085`
-inside each QProtect container and is not exposed through the public Service.
-Use container or pod exec access to call it. A disabled route returns `503`
-before session checks or upstream forwarding, including when the route is
-otherwise public. Use method `*` to disable that path for every method. Query
-strings are not part of the route match. For example, `/api/v1/risky/*` covers
-that route and all paths below it; `/*` disables every application path.
+QProtect can load durable route blocks from a mounted JSON file. Set
+`QPROTECT_ROUTE_KILLSWITCH_FILE` to the file path and mount the file read-only
+into the container. Each entry uses an exact path or a subtree ending in
+`/*`; method `*` matches every method. Query strings are not part of the route
+match. For example, `/api/v1/risky/*` covers that route and all paths below it;
+`/*` disables every application path.
+
+```json
+{
+  "disabled_routes": [
+    { "method": "*", "path": "/api/v1/risky/*" },
+    { "method": "POST", "path": "/admin/export" }
+  ]
+}
+```
+
+After changing the mounted file, gracefully reload NGINX. New workers load the
+policy and existing workers drain their active requests:
+
+```sh
+docker compose exec -T qprotect \
+  /opt/openresty/nginx/sbin/nginx -p /opt/openresty/nginx/ \
+  -c /tmp/nginx.conf -s reload
+```
+
+For OpenShift, run the same command once per replica:
+
+```sh
+oc exec <qprotect-pod> -c qprotect -- \
+  /opt/openresty/nginx/sbin/nginx -p /opt/openresty/nginx/ \
+  -c /tmp/nginx.conf -s reload
+```
+
+The Compose examples mount `deploy/route-killswitch.json.example` at
+`/etc/qprotect/route-killswitch.json`. The OpenShift Kustomize example mounts
+`deploy/openshift/route-killswitch.json.example` through a ConfigMap. Replace
+the source for your chosen deployment with your managed file and set
+`QPROTECT_ROUTE_KILLSWITCH_FILE` to its mounted path. For multiple replicas,
+update the mounted source and gracefully reload each proxy. In OpenShift, the
+ConfigMap volume updates asynchronously; reload after the new file appears in
+each pod.
+If a configured file is missing or invalid, QProtect rejects application
+routes with `503` until a valid policy is loaded.
+
+For an immediate temporary override, the loopback control API listens only on
+`127.0.0.1:8085` inside each QProtect container and is not exposed through the
+public Service. Use container or pod exec access to call it. A disabled route
+returns `503` before session checks or upstream forwarding, including when
+the route is otherwise public.
 
 Disable a path for every method:
 
@@ -172,12 +212,11 @@ docker compose exec -T qprotect curl -fsS -X POST \
   -d '{"method":"*","path":"/api/v1/risky/*"}'
 ```
 
-Use `"method":"POST"` to disable only that method. List disabled routes with
-`GET /_qprotect/admin/routes`; re-enable a route by posting the same method and
-path to `/_qprotect/admin/routes/enable`. In OpenShift, run the same curl
-commands with `oc exec` into the QProtect pod. Each replica has its own
-in-memory switch state, so apply the action to every replica. State clears
-when a QProtect process restarts.
+Use `"method":"POST"` to disable only that method. `GET /_qprotect/admin/routes`
+shows mounted rules and temporary runtime overrides. Posting the same method
+and path to `/_qprotect/admin/routes/enable` clears only the runtime override;
+remove a mounted rule from the file and reload NGINX to re-enable a durable
+block.
 
 ### Session cookie contract
 

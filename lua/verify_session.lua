@@ -1,4 +1,5 @@
 local cjson = require "cjson.safe"
+local mounted_route_policy = require "route_killswitch_config"
 local function setting(name, default)
     local value = os.getenv(name)
     if value == nil or value == "" then return default end
@@ -60,6 +61,22 @@ local function enforce_route_kill_switch()
 
     local path = ngx.var.uri or "/"
     local method = ngx.req.get_method()
+    local mounted_disabled, policy_error = mounted_route_policy.is_disabled(method, path)
+    if policy_error then
+        ngx.log(ngx.ERR, "mounted route kill-switch policy unavailable: ", policy_error)
+        ngx.status = ngx.HTTP_SERVICE_UNAVAILABLE
+        ngx.header.content_type = "application/json"
+        ngx.say('{"error":"route control unavailable"}')
+        return ngx.exit(ngx.HTTP_SERVICE_UNAVAILABLE)
+    end
+    if mounted_disabled then
+        ngx.log(ngx.WARN, "mounted route kill-switch active method=", method, " path=", path)
+        ngx.status = ngx.HTTP_SERVICE_UNAVAILABLE
+        ngx.header.content_type = "application/json"
+        ngx.say('{"error":"route temporarily disabled"}')
+        return ngx.exit(ngx.HTTP_SERVICE_UNAVAILABLE)
+    end
+
     local candidates = { path }
     local base = path:gsub("/+$", "")
     if base == "" then base = "/" end

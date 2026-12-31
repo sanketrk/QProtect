@@ -1,11 +1,21 @@
 local cjson = require "cjson.safe"
 local switches = ngx.shared.qprotect_route_killswitch
+local mounted_policy = require "route_killswitch_config"
 
 local function respond(status, payload)
     ngx.status = status
     ngx.header.content_type = "application/json"
     ngx.say(cjson.encode(payload) or '{"error":"response encoding failed"}')
     return ngx.exit(status)
+end
+
+local function respond_routes(mounted, runtime)
+    local mounted_json = #mounted == 0 and "[]" or cjson.encode(mounted)
+    local runtime_json = #runtime == 0 and "[]" or cjson.encode(runtime)
+    ngx.status = ngx.HTTP_OK
+    ngx.header.content_type = "application/json"
+    ngx.say('{"mounted_routes":' .. mounted_json .. ',"runtime_routes":' .. runtime_json .. '}')
+    return ngx.exit(ngx.HTTP_OK)
 end
 
 if not switches then
@@ -16,6 +26,11 @@ end
 local uri = ngx.var.uri
 local method = ngx.req.get_method()
 if uri == "/_qprotect/admin/routes" and method == "GET" then
+    local configured, policy_error = mounted_policy.list()
+    if not configured then
+        ngx.log(ngx.ERR, "mounted route kill-switch policy unavailable: ", policy_error)
+        return respond(ngx.HTTP_SERVICE_UNAVAILABLE, { error = "route control unavailable" })
+    end
     local active = {}
     for _, key in ipairs(switches:get_keys(256)) do
         if key:sub(1, 6) == "route:" then
@@ -23,7 +38,7 @@ if uri == "/_qprotect/admin/routes" and method == "GET" then
             if type(entry) == "table" then active[#active + 1] = entry end
         end
     end
-    return respond(ngx.HTTP_OK, { disabled_routes = active })
+    return respond_routes(configured, active)
 end
 
 local operation

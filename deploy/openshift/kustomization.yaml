@@ -13,6 +13,9 @@ configMapGenerator:
   - name: qprotect-dashboard-config
     files:
       - nginx.conf=qprotect-full-pqc-nginx.conf
+  - name: qprotect-route-killswitch
+    files:
+      - route-killswitch.json=route-killswitch.json.example
 
 generatorOptions:
   disableNameSuffixHash: true

@@ -8,6 +8,9 @@ services:
       - ../../prebuilt-certs/public-ecdsa:/etc/nginx/certs/public-ecdsa:ro
       - ../../prebuilt-certs/upstream-ca:/etc/nginx/certs/upstream-ca:ro
       - ../../prebuilt-certs/upstream-ca:/etc/nginx/certs/internal-ca:ro
+      - ../route-killswitch.json.example:/etc/qprotect/route-killswitch.json:ro
+    environment:
+      QPROTECT_ROUTE_KILLSWITCH_FILE: /etc/qprotect/route-killswitch.json
     depends_on:
       - qprotect-upstream
 

@@ -48,11 +48,10 @@ policy](docs/DEPLOYMENT.md#session-cookie-contract) and the
 **Disable a vulnerable route immediately, without restarting QProtect.**
 Operators can block an exact path or an entire path subtree, for one HTTP
 method or all methods. QProtect rejects the request before authentication and
-before it reaches the application. The control API is available only from
-inside the proxy container or pod; use container or pod exec access to change
-the setting. See the [kill-switch commands and behavior](docs/DEPLOYMENT.md#emergency-per-route-kill-switch).
-The current switch state is in memory per proxy process, so it clears on
-restart and must be applied to each replica.
+before it reaches the application. Durable rules come from a mounted JSON file
+and take effect after a graceful NGINX reload. A loopback-only API is also
+available for immediate temporary overrides. See the
+[kill-switch commands and behavior](docs/DEPLOYMENT.md#emergency-per-route-kill-switch).
 
 ## Architecture
 

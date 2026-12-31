@@ -8,9 +8,11 @@ services:
       - ../../prebuilt-certs/public-ecdsa:/etc/nginx/certs/public-ecdsa:ro
       - ../../internal-tls/ca:/etc/nginx/certs/internal-ca:ro
       - ../../prebuilt-certs/upstream-ca:/etc/nginx/certs/upstream-ca:ro
+      - ../route-killswitch.json.example:/etc/qprotect/route-killswitch.json:ro
     environment:
       QPROTECT_UPSTREAM_HOST: login-app
       QPROTECT_UPSTREAM_PORT: 8443
+      QPROTECT_ROUTE_KILLSWITCH_FILE: /etc/qprotect/route-killswitch.json
       QPROTECT_SESSION_ALGORITHM: ${QPROTECT_SESSION_ALGORITHM:-ML-DSA-65}
       QPROTECT_SESSION_HS256_KID: ${QPROTECT_SESSION_HS256_KID:-}
       QPROTECT_PKCS11_MODULE: ${QPROTECT_PKCS11_MODULE:-}

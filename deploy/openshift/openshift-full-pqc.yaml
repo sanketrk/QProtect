@@ -26,6 +26,8 @@ spec:
               value: login-app
             - name: QPROTECT_UPSTREAM_PORT
               value: "8443"
+            - name: QPROTECT_ROUTE_KILLSWITCH_FILE
+              value: /etc/qprotect/route-killswitch/route-killswitch.json
             - name: QPROTECT_SESSION_ISSUER
               value: qprotect-login-app
             - name: QPROTECT_SESSION_ALGORITHM
@@ -104,6 +106,9 @@ spec:
             - name: internal-ca
               mountPath: /etc/nginx/certs/internal-ca
               readOnly: true
+            - name: route-killswitch-config
+              mountPath: /etc/qprotect/route-killswitch
+              readOnly: true
             - name: nginx-logs
               mountPath: /opt/openresty/nginx/logs
             - name: tmp
@@ -130,6 +135,9 @@ spec:
           secret:
             secretName: qprotect-internal-ca
             defaultMode: 0440
+        - name: route-killswitch-config
+          configMap:
+            name: qprotect-route-killswitch
         - name: nginx-logs
           emptyDir: {}
         - name: tmp
