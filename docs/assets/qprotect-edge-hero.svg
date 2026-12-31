@@ -17,8 +17,8 @@
   <circle cx="1280" cy="90" r="245" fill="none" stroke="#69e4ff" stroke-opacity=".055" stroke-width="1"/>
   <text x="74" y="75" fill="#69e4ff" font-family="Inter,Arial,sans-serif" font-size="14" font-weight="800" letter-spacing="3">QPROTECT  /  PROTECT THE APPLICATION EDGE</text>
   <text x="74" y="126" fill="#ffffff" font-family="Inter,Arial,sans-serif" font-size="30" font-weight="750">Post-quantum protection,</text>
-  <text x="74" y="164" fill="#ffffff" font-family="Inter,Arial,sans-serif" font-size="30" font-weight="750">without replacing your application.</text>
-  <text x="74" y="195" fill="#b9cce1" font-family="Inter,Arial,sans-serif" font-size="15">Test a stronger security edge in front of the services you already run.</text>
+  <text x="74" y="164" fill="#ffffff" font-family="Inter,Arial,sans-serif" font-size="30" font-weight="750">in front of apps you already run.</text>
+  <text x="74" y="195" fill="#b9cce1" font-family="Inter,Arial,sans-serif" font-size="15">Explore TLS, server identity, and session verification at the edge.</text>
 
   <path d="M292 327H492" fill="none" stroke="url(#flow)" stroke-width="4" stroke-linecap="round" marker-end="url(#arr)"/>
   <path d="M881 327H1070" fill="none" stroke="url(#flow)" stroke-width="4" stroke-linecap="round" marker-end="url(#arr)"/>
