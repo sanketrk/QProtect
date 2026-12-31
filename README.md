@@ -38,6 +38,10 @@ cookie and in QProtect using `QPROTECT_SESSION_ALGORITHM`. The default is
 | `ML-DSA-65` · public-key | LoginApp signs; QProtect verifies in its native worker pool | LoginApp publishes its public key; QProtect does not need the private key |
 | `HS256` · shared-secret | LoginApp signs and QProtect verifies using the same secret | The secret can be held in an HSM; no public key is published |
 
+For HS256, QProtect reuses a PKCS#11 session and key handle per verifier
+thread. The HMAC secret stays inside the HSM; QProtect sends each token to the
+HSM for verification.
+
 Routes that require authentication use the selected session cookie; routes
 configured as public do not need one. See the [cookie contract and session
 policy](docs/DEPLOYMENT.md#session-cookie-contract) and the

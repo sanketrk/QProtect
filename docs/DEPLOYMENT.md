@@ -263,6 +263,14 @@ read it. Configure
 `QPROTECT_PKCS11_TOKEN_LABEL` and `QPROTECT_PKCS11_KEY_LABEL` on QProtect and
 `QPROTECT_PKCS11_KEY_LABEL` on LoginApp.
 
+QProtect keeps one logged-in PKCS#11 session and its session-scoped key handle
+per verifier thread. It never copies the HMAC secret into proxy memory, and it
+still performs a fresh HSM verification for each token. The number of active
+sessions grows with verifier threads across NGINX workers and replicas; check
+that total against the HSM's session limits. If a session fails, QProtect
+reopens it and retries once. After key rotation, reload or replace QProtect so
+new verifier threads resolve the configured HSM key again.
+
 The standard PKCS#11 API does not make every vendor module plug-and-play.
 Qualify the module for its OS/architecture, token and key provisioning,
 `CKM_SHA256_HMAC`, concurrent use, JDK SunPKCS11 compatibility, and dependent
