@@ -15,12 +15,7 @@
 #include <openssl/params.h>
 
 #include "include/p11-kit/pkcs11.h"
-
-#define QP_BODY_MAX 16384
-#define QP_PUBLIC_KEY_LEN 1952
-#define QP_SIGNATURE_LEN 3309
-#define QP_HS256_SIGNATURE_LEN 32
-#define QP_TOKEN_MAX 12000
+#include "qprotect_mldsa_input.h"
 
 typedef struct {
     ngx_http_request_t *request;
@@ -45,8 +40,6 @@ static ngx_int_t ngx_http_qp_mldsa_verify(ngx_http_qp_mldsa_ctx_t *ctx);
 static ngx_int_t ngx_http_qp_hs256_verify(ngx_http_qp_mldsa_ctx_t *ctx);
 static ngx_int_t ngx_http_qp_pkcs11_verify(const u_char *input, size_t input_len,
     const unsigned char signature[QP_HS256_SIGNATURE_LEN]);
-static ngx_int_t ngx_http_qp_mldsa_decode(const u_char *src, size_t src_len,
-    unsigned char *dst, size_t expected_len);
 static void ngx_http_qp_mldsa_set_result(ngx_http_request_t *r, const char *value);
 
 static ngx_str_t ngx_http_qp_mldsa_pool_name = ngx_string("qprotect_mldsa_verify");
@@ -132,7 +125,6 @@ ngx_http_qp_mldsa_access_handler(ngx_http_request_t *r)
     ngx_http_variable_value_t *decision;
     ngx_http_variable_value_t *algorithm;
     ngx_uint_t public_duplicates, jws_duplicates, hs_jws_duplicates;
-    size_t len;
 
     /* JWKS is fetched only through an internal NGINX subrequest. The Lua
      * access phase marks it public, but the native pre-content handler can
@@ -191,15 +183,13 @@ ngx_http_qp_mldsa_access_handler(ngx_http_request_t *r)
         token_header = jws;
         if (public_key == NULL || public_duplicates || hs_jws != NULL
             || token_header == NULL || jws_duplicates || public_key->value.len == 0
-            || token_header->value.len == 0 || token_header->value.len > QP_TOKEN_MAX
-            || public_key->value.len + token_header->value.len + 1 > QP_BODY_MAX) {
+            || token_header->value.len == 0
+            || !qp_prepare_mldsa_input(public_key->value.data,
+                public_key->value.len, token_header->value.data,
+                token_header->value.len, ctx->body, sizeof(ctx->body),
+                &ctx->body_len)) {
             return NGX_HTTP_UNAUTHORIZED;
         }
-        len = public_key->value.len;
-        ngx_memcpy(ctx->body, public_key->value.data, len);
-        ctx->body[len++] = '\n';
-        ngx_memcpy(ctx->body + len, token_header->value.data, token_header->value.len);
-        ctx->body_len = len + token_header->value.len;
         ctx->algorithm = 1;
     } else if (algorithm->len == sizeof("HS256") - 1
         && ngx_strncmp(algorithm->data, "HS256", sizeof("HS256") - 1) == 0) {
@@ -313,8 +303,8 @@ ngx_http_qp_hs256_verify(ngx_http_qp_mldsa_ctx_t *ctx)
     signing_len = (size_t) (third - first);
     signature_len = (size_t) (first + token_len - third - 1);
     if (signing_len == 0 || signature_len == 0
-        || ngx_http_qp_mldsa_decode(third + 1, signature_len,
-            signature, QP_HS256_SIGNATURE_LEN) != NGX_OK) {
+        || !qp_decode_base64url_exact(third + 1, signature_len,
+            signature, sizeof(signature), QP_HS256_SIGNATURE_LEN)) {
         return NGX_ERROR;
     }
     {
@@ -607,8 +597,8 @@ ngx_http_qp_mldsa_verify(ngx_http_qp_mldsa_ctx_t *ctx)
     key_len = (size_t) (first - ctx->body);
     token_len = ctx->body_len - key_len - 1;
     if (token_len == 0 || token_len > 10000
-        || ngx_http_qp_mldsa_decode(ctx->body, key_len,
-               ctx->public_key, QP_PUBLIC_KEY_LEN) != NGX_OK) goto done;
+        || !qp_decode_base64url_exact(ctx->body, key_len,
+               ctx->public_key, sizeof(ctx->public_key), QP_PUBLIC_KEY_LEN)) goto done;
 
     first++;
     second = ngx_strlchr(first, first + token_len, '.');
@@ -618,8 +608,8 @@ ngx_http_qp_mldsa_verify(ngx_http_qp_mldsa_ctx_t *ctx)
     signing_len = (size_t) (third - first);
     signature_len = (size_t) (first + token_len - third - 1);
     if (signing_len == 0 || signature_len == 0
-        || ngx_http_qp_mldsa_decode(third + 1, signature_len,
-               ctx->signature, QP_SIGNATURE_LEN) != NGX_OK) goto done;
+        || !qp_decode_base64url_exact(third + 1, signature_len,
+               ctx->signature, sizeof(ctx->signature), QP_SIGNATURE_LEN)) goto done;
 
     result = NGX_ERROR;
     key_ctx = EVP_PKEY_CTX_new_from_name(NULL, "ML-DSA-65", NULL);
@@ -646,35 +636,4 @@ done:
     EVP_PKEY_free(key);
     EVP_PKEY_CTX_free(key_ctx);
     return result;
-}
-
-static ngx_int_t
-ngx_http_qp_mldsa_decode(const u_char *src, size_t src_len,
-    unsigned char *dst, size_t expected_len)
-{
-    size_t i, out_len, pad;
-    int decoded;
-    u_char input[8192];
-
-    /* Require the canonical unpadded base64url length before EVP can write.
-     * EVP_DecodeBlock writes up to 3 bytes beyond the decoded payload for
-     * padding, so the caller's +3 slack remains sufficient after this bound. */
-    if (expected_len == 0 || src_len != (expected_len * 8 + 5) / 6
-        || src_len >= sizeof(input)) return NGX_ERROR;
-    out_len = 0;
-    for (i = 0; i < src_len; i++) {
-        u_char c = src[i];
-        if (c == '-') c = '+';
-        else if (c == '_') c = '/';
-        else if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
-                   || (c >= '0' && c <= '9'))) return NGX_ERROR;
-        input[out_len++] = c;
-    }
-    if (out_len % 4 == 1) return NGX_ERROR;
-    pad = (4 - (out_len % 4)) % 4;
-    for (i = 0; i < pad; i++) input[out_len++] = '=';
-    decoded = EVP_DecodeBlock(dst, input, (int) out_len);
-    if (decoded < 0) return NGX_ERROR;
-    decoded -= (int) pad;
-    return decoded == (int) expected_len ? NGX_OK : NGX_ERROR;
 }

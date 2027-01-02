@@ -26,6 +26,15 @@ jobs:
       - name: Check OpenShift wiring
         run: python3 scripts/check-openshift-wiring.py
 
+      - name: Install C verifier fuzz dependencies
+        run: sudo apt-get update && sudo apt-get install -y clang libssl-dev
+
+      - name: Fuzz and sanitize C verifier input boundary
+        env:
+          QP_USE_LIBFUZZER: "1"
+          QP_FUZZ_SECONDS: "30"
+        run: ./tests/run-qprotect-mldsa-input-sanitizers.sh
+
       - name: Load pinned source checksums
         run: |
           cat config/build-sources.env >> "$GITHUB_ENV"
