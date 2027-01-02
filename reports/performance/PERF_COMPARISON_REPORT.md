@@ -1,7 +1,7 @@
 # Perf Comparison Report
 
 **Status:** Historical verifier comparison plus current local ML-DSA-65 measurements; not deployed
-**Updated:** 31 December 2026
+**Updated:** 2 January 2027
 **Algorithm:** ML-DSA-65
 
 ## Summary
@@ -13,9 +13,10 @@ The latest local request-path run, on 31 December, averaged **8,722.41 requests/
 An earlier full `/api/session` test measured 1,940.09 requests/s and p95 8.246 ms. That route also makes LoginApp verify the cookie, so it performs two signature verifications. These measurements are not directly comparable with the fresh run or the historical OpenSSL-versus-Go test because their paths and load generators differ.
 
 For isolated latency of the native worker-side ML-DSA operations, see the
-[31 December 2026 worker benchmark](PERF_NATIVE_MLDSA65_WORKER_2026-12-31.md).
-It is a four-thread C harness mirroring the module's decode/import/verify/free
-work; it excludes NGINX scheduling, Lua/JWKS handling, and network latency.
+[2 January 2027 worker benchmark](PERF_NATIVE_MLDSA65_WORKER_2027-01-02.md).
+Across three four-thread trials it averaged 114.400 µs mean, 123.309 µs p95,
+and 215.885 µs p99; it excludes NGINX scheduling, Lua/JWKS handling, and network
+latency. The earlier single-trial result is retained in the 31 December report.
 
 ## Fresh local request-path run — 31 December 2026
 

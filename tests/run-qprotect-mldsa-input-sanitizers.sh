@@ -32,6 +32,7 @@ fi
   "-fsanitize=${sanitizers}" -fno-omit-frame-pointer \
   "${defines[@]}" \
   -I"${openssl_prefix}/include" \
+  -I"${module}" \
   "${root}/tests/fuzz_qprotect_mldsa_input.c" \
   "${module}/qprotect_mldsa_input.c" \
   -L"${openssl_prefix}/lib" -lcrypto \
